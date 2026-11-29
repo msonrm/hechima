@@ -61,7 +61,9 @@ L.L.L. は生まれ故郷の logical-layout-labo と同じ）: **[https://luffa-
 へちまエディタが出す QR を、カメラで続けて読んで本文に戻す。長い本文は圧縮して
 複数枚に割れるので、順不同で集める。受け取った本文は 58mm の感熱レシートプリンタへ
 WebUSB / Web Bluetooth でそのまま印字もできる）を隠しページとして置いてある
-（`/remote/` の送り手 `/remote/keyboard/` も、QR から開く隠しページ）。
+（`/remote/` の送り手 `/remote/keyboard/` も、QR から開く隠しページ）。`/phonics/`（**フォニックス入力** ——
+英語を綴りではなく音で打ち、ゲームパッドの同時押し 1 回で音素を 1 つ入れて、候補ポップアップで綴りを決める。
+仕様 = [docs/phonics-gamepad.md](docs/phonics-gamepad.md)）も隠しページ。
 
 ## ラボの外へ — Obsidian で使う
 

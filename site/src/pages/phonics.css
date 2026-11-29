@@ -1,0 +1,82 @@
+/* フォニックス入力（/phonics/）。色は style.css のトークン（--fg / --bg / --muted / --line / --focus-bg）だけを使う */
+
+.ph-status { color: var(--muted); font-size: 0.9rem; }
+
+.ph-editor {
+  min-height: 8em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+
+/* 打ちかけの音素（フォニックス風の表示）。音素の切れ目に細い点を置く */
+.ph-comp { padding-inline: 1px; }
+.ph-p + .ph-p::before { content: "·"; color: var(--muted); padding-inline: 1px; }
+.ph-v { font-weight: 600; }
+/* 有声の th（this）を無声の th（think）と見分ける */
+.ph-voiced { text-decoration: underline double; }
+
+.ph-caret {
+  display: inline-block;
+  width: 1px;
+  height: 1.1em;
+  margin-inline-start: 1px;
+  vertical-align: text-bottom;
+  background: var(--fg);
+  animation: ph-blink 1s steps(1) infinite;
+}
+@keyframes ph-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ph-caret { animation: none; } }
+
+.ph-cands .ph-none { color: var(--muted); }
+
+.ph-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-block: 8px;
+}
+.ph-shift { flex: 1 1 auto; min-height: 1.4em; font-size: 0.9rem; }
+.ph-shift.ph-notice { color: var(--fg); }
+
+/* 案内図: いまの押さえ方で、右手の各ボタンが何になるか（RB + フェイスボタンの菱形） */
+.ph-guide { margin-block: 12px; }
+.ph-row { margin: 0 0 6px; }
+.ph-held { color: var(--muted); font-size: 0.85rem; margin-inline-start: 6px; }
+.ph-face {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 5.5rem));
+  grid-template-areas:
+    "rb  .  y  ."
+    ".   x  .  b"
+    ".   .  a  .";
+  gap: 4px;
+  max-width: 100%;
+}
+.ph-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  min-width: 0;
+}
+.ph-btn-RB { grid-area: rb; border-radius: 8px 8px 4px 4px; }
+.ph-btn-X { grid-area: x; }
+.ph-btn-Y { grid-area: y; }
+.ph-btn-B { grid-area: b; }
+.ph-btn-A { grid-area: a; }
+.ph-btn.ph-on { background: var(--focus-bg); }
+.ph-btn.ph-empty { opacity: 0.45; }
+.ph-btn-name { font-size: 0.65rem; color: var(--muted); font-family: ui-monospace, monospace; }
+.ph-btn-main { font-size: 1.1rem; font-weight: 600; min-height: 1.4em; }
+.ph-btn-ex { font-size: 0.7rem; color: var(--muted); min-height: 1.1em; }
+
+/* 割り当て表（静的） */
+.ph-tables { overflow-x: auto; }
+.ph-tables table { border-collapse: collapse; margin-block: 8px 16px; font-size: 0.9rem; }
+.ph-tables th, .ph-tables td { border: 1px solid var(--line); padding: 3px 8px; text-align: center; white-space: nowrap; }
+.ph-tables td small { display: block; color: var(--muted); font-size: 0.72rem; }
