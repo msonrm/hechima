@@ -5,7 +5,7 @@
 
 - 受け手: https://luffa-lang-labo.dev/remote/ （QR を出す）
 - 送り手: https://luffa-lang-labo.dev/remote/keyboard/#r=<room> （QR から開く）
-- どちらも隠しページ（noindex・TOP から張らない）
+- 受け手は TOP からリンクする公開ページ。送り手は QR から開く隠しページ（noindex・TOP から張らない）
 
 ## 何を作らなかったか
 

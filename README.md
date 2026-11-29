@@ -45,22 +45,23 @@ L.L.L. は生まれ故郷の logical-layout-labo と同じ）: **[https://luffa-
 |---|---|
 | [/romaji/](https://luffa-lang-labo.dev/romaji/) 標準 IME | 素の hechima。ローマ字で打って Space で変換（差し替え: なし） |
 | [/flick/](https://luffa-lang-labo.dev/flick/) フリック入力 | スマホ標準のフリックをブラウザ上に再現（入力・キーマップ・表示） |
+| [/scroll-flick/](https://luffa-lang-labo.dev/scroll-flick/) 動くフリック入力のご提案 | 指ではなく盤面が動く。指は定位置に置いたまま、押すだけでフリックになる（入力・キーマップ・表示） |
 | [/naginata/](https://luffa-lang-labo.dev/naginata/) 新配列サンプル | 薙刀式 v18 を設定なしで。iPad + 物理キーボードでも動く（キーマップ = JSON 一枚） |
 | [/hitaki-isuka/](https://luffa-lang-labo.dev/hitaki-isuka/) ひたき配列といすか配列（仮称） | 五十音図とフリック入力の並びをキーボードに広げたかな配列。説明図を見ながら切り替えて試す。子音を押すと行が薄く出て、押し直せる（キーマップ） |
 | [/tategaki/](https://luffa-lang-labo.dev/tategaki/) 縦書きエディタ | 縦書きの本文と、縦組で横並びに出る候補窓（表示） |
 | [/theme/](https://luffa-lang-labo.dev/theme/) テーマ連動 | 本文と一緒に候補窓も着替える。ダークテーマで候補窓だけ白く光らない（表示） |
 | [/candlayer/](https://luffa-lang-labo.dev/candlayer/) 候補の二層化 | 候補を「選ぶ層」と「探す層」に分ける。見えるのは 5 件、残りは Tab（表示） |
+| [/composer/](https://luffa-lang-labo.dev/composer/) 経路コンポーザ | スペースキーで変換しない。句点を打つと、その文だけが変換される（表示。仕様 = [docs/composer.md](docs/composer.md)） |
 | [/gamepad/](https://luffa-lang-labo.dev/gamepad/) ゲームパッド日本語入力 | コントローラーで日本語を打つ（入力・キーマップ） |
+| [/remote/](https://luffa-lang-labo.dev/remote/) 別の端末をキーボードにする | タブレットやスマホに出したキーボードで打つと、このページに入って変換される。フリックと、薙刀式・AZIK などの配列図。2 台は同じ Wi-Fi の中で WebRTC で直接つながる（入力。仕様 = [docs/remote.md](docs/remote.md)） |
 | [/replay/](https://luffa-lang-labo.dev/replay/) 入力のリプレイ | 打っていく過程を記録して再生する。キーボード図に押したキーと指が重なる（記録は端末内だけ） |
 | [/obsidian/](https://luffa-lang-labo.dev/obsidian/) Obsidian で使う | ラボの外の話（下記） |
 
 ほかに `/coi-test/`（環境診断）と `/qr/`（**QR で受け取る** —— PortMaster で動く
 へちまエディタが出す QR を、カメラで続けて読んで本文に戻す。長い本文は圧縮して
 複数枚に割れるので、順不同で集める。受け取った本文は 58mm の感熱レシートプリンタへ
-WebUSB / Web Bluetooth でそのまま印字もできる）、`/remote/`（**別の端末をキーボードにする** ——
-タブレットやスマホに出したキーボードで打つと、このページに入って変換される。フリックと、
-薙刀式・AZIK などの配列図。2 台は同じ Wi-Fi の中で WebRTC で直接つながる。仕様 =
-[docs/remote.md](docs/remote.md)）を隠しページとして置いてある。
+WebUSB / Web Bluetooth でそのまま印字もできる）を隠しページとして置いてある
+（`/remote/` の送り手 `/remote/keyboard/` も、QR から開く隠しページ）。
 
 ## ラボの外へ — Obsidian で使う
 
