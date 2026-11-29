@@ -88,8 +88,8 @@ async function stick(side, dir) {
 const state = () => page.evaluate(() => ({ text: window.__phonics.text(), comp: window.__phonics.composing(), ...window.__phonics.candidates() }));
 
 // 0. 本文を空にして始める（localStorage に残っていることがある）
-page.on("dialog", (d) => d.accept());
 await page.click('[data-ph="clear"]');
+await page.click('[data-ph="clear"]'); // 本文が残っていれば 2 回目で消える（空なら 1 回目で済み、2 回目は何もしない）
 
 // 1. knife
 await chord("Y", "right"); // n

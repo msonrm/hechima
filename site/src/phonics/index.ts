@@ -186,7 +186,10 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
 
   const onState = (s: PadState) => {
     padState = s;
-    if (dict) {
+    if (s.blocked) {
+      statusEl.textContent =
+        "この表示では、ブラウザがゲームパッドの読み取りを許していません（埋め込み表示の制限）。ページを単独で開くと動きます。";
+    } else if (dict) {
       statusEl.textContent = s.connected
         ? `つながっています: ${s.name ?? "ゲームパッド"}`
         : "ゲームパッドのボタンを一度押すと、つながります。";
@@ -264,12 +267,25 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       () => ((statusEl.textContent = "コピーできませんでした"), undefined),
     );
   });
-  $("clear").addEventListener("click", () => {
-    if (!text || confirm("本文を消しますか？")) {
-      text = "";
-      save();
-      render();
+  // 確認はページの中で: 1 回目で「もう一度押すと消えます」に変わり、3 秒のうちにもう一度押すと消える
+  // （confirm() は埋め込み表示では出ないことがある）
+  const clearEl = $<HTMLButtonElement>("clear");
+  let clearArmed: ReturnType<typeof setTimeout> | null = null;
+  clearEl.addEventListener("click", () => {
+    if (text && !clearArmed) {
+      clearEl.textContent = "もう一度押すと消えます";
+      clearArmed = setTimeout(() => {
+        clearArmed = null;
+        clearEl.textContent = "本文を消す";
+      }, 3000);
+      return;
     }
+    if (clearArmed) clearTimeout(clearArmed);
+    clearArmed = null;
+    clearEl.textContent = "本文を消す";
+    text = "";
+    save();
+    render();
   });
 
   render();

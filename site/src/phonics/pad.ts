@@ -13,6 +13,8 @@ export type PadEvent =
 
 export interface PadState {
   connected: boolean;
+  /** ブラウザがゲームパッドの読み取りを許していない（埋め込み表示の Permissions Policy など） */
+  blocked?: boolean;
   name: string | null;
   dir: Dir;
   lb: boolean;
@@ -81,7 +83,15 @@ export function startPad(opts: {
   const tick = () => {
     if (stopped) return;
     raf = requestAnimationFrame(tick);
-    const gp = getPads().find((p): p is Gamepad => !!p && p.connected !== false) ?? null;
+    let pads: (Gamepad | null)[];
+    try {
+      pads = getPads();
+    } catch {
+      // Permissions Policy で gamepad が許されていない枠の中では getGamepads() が SecurityError を投げる
+      emitState({ connected: false, blocked: true, name: null, dir: "none", lb: false, rt: false, lt: false, faces: new Set() });
+      return;
+    }
+    const gp = pads.find((p): p is Gamepad => !!p && p.connected !== false) ?? null;
     if (!gp) {
       emitState({ connected: false, name: null, dir: "none", lb: false, rt: false, lt: false, faces: new Set() });
       return;
@@ -129,7 +139,7 @@ export function startPad(opts: {
   };
 
   function emitState(s: PadState) {
-    const key = `${s.connected}|${s.name}|${s.dir}|${s.lb}|${s.rt}|${s.lt}|${[...s.faces].join()}`;
+    const key = `${s.connected}|${s.blocked}|${s.name}|${s.dir}|${s.lb}|${s.rt}|${s.lt}|${[...s.faces].join()}`;
     if (key === lastStateKey) return;
     lastStateKey = key;
     opts.onState(s);
