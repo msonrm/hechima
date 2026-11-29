@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>フォニックス入力（ゲームパッド）— へちま言語ラボ</title>
+    <meta name="description" content="英語を綴りではなく音で打つ実験。ゲームパッドで音を一つずつ押すと、日本語入力と同じ候補ポップアップで綴りが決まります。" />
+    <script>
+      /* Safari の COI × キャッシュ事象でアセット読込が壊れたときの自動復旧（1 回だけリロード）。
+         app.js 自体が読めないケースがあるため、外部取得に依存しないインラインに置く */
+      (function () {
+        var failed = false;
+        addEventListener("error", function (e) {
+          var t = e.target;
+          if (t && t !== window && t.tagName) {
+            failed = true;
+            try {
+              if (!sessionStorage.getItem("lll-heal")) {
+                sessionStorage.setItem("lll-heal", "1");
+                location.reload();
+              }
+            } catch (err) { /* storage 不可環境 */ }
+          }
+        }, true);
+        addEventListener("load", function () {
+          if (!failed) {
+            try { sessionStorage.removeItem("lll-heal"); } catch (err) { /* 同上 */ }
+          }
+        });
+      })();
+    </script>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1><a href="/">🧽 へちま言語ラボ <span class="formal">luffa lang labo</span></a></h1>
+      <nav class="breadcrumb"><a href="/">TOP</a> &gt; フォニックス入力</nav>
+    </header>
+
+    <main>
+      <section class="intro">
+        <h2>フォニックス入力（ゲームパッド）</h2>
+        <p><b>英語を、綴りではなく音で打ちます。</b>左手で行を押さえたまま右手のボタンを押すと、音が一つ入ります。
+          音を打ち終えて右スティックを下に倒すと、<b>日本語入力と同じ候補ポップアップ</b>から綴りが決まります。
+          候補が一つなら、そのまま綴りが出ます。</p>
+        <p>ふだんは子音、<b>RT を押している間は母音</b>です。knife も phone も city も、聞こえるとおりに打てば出てきます。
+          作りかけの実験ページです。</p>
+      </section>
+
+      <section class="layers">
+        <div class="stack" role="img" aria-label="入力 から キーマップ、変換、表示 へ。入力・キーマップ・変換の箱を差し替えた">
+          <span class="blk swap">入力</span><span class="arw">→</span>
+          <span class="blk swap">キーマップ</span><span class="arw">→</span>
+          <span class="blk swap">変換</span><span class="arw">→</span>
+          <span class="blk">表示</span>
+        </div>
+        <p><b>差し替えた層：入力・キーマップ・変換</b> ／ <span class="kept">据え置き：表示（候補ポップアップ）</span></p>
+        <p class="src">このページ固有のソース：<a href="https://github.com/msonrm/hechima/blob/main/site/src/phonics/" rel="noopener"><code>site/src/phonics/</code></a>
+          ／ 仕様：<a href="https://github.com/msonrm/hechima/blob/main/docs/phonics-gamepad.md" rel="noopener"><code>docs/phonics-gamepad.md</code></a></p>
+      </section>
+
+      <div id="app"></div>
+
+      <section class="hints">
+        <h3>操作</h3>
+        <ul>
+          <li><b>音を打つ</b>：十字キー（と LB）を押さえたまま、RB / X / Y / B / A のどれかを押す。上の図が、いまの押さえ方で各ボタンが何になるかを示します</li>
+          <li><b>母音</b>：RT を押している間だけ。母音を入れたら RT を離せば子音に戻ります。母音が続く語（idea など）は、もう一度 RT と押す</li>
+          <li><b>右スティック↓</b>：選んでいる候補で確定して空白。すばやく 2 回でピリオド、3 回でカンマ</li>
+          <li><b>右スティック←</b>：1 つ消す（打ちかけなら音を 1 つ、なければ 1 文字）／ <b>↑</b>：アポストロフィ ／ <b>→</b>：スラッシュ</li>
+          <li><b>左スティック↓ ↑</b>：候補を送る・戻す ／ <b>Start</b>：打ちかけを取り消す</li>
+          <li><b>LT</b>：押すたびに Shift（次の 1 語だけ大文字）→ Caps（空白・記号まで）→ 解除。0.5 秒以上の長押しで CAPS（もう一度 LT で解除）</li>
+          <li>曖昧母音（about の a）は ə で打っても、短い u（cup）で打っても当たります。r のついた母音は、母音のあとに r と打っても同じです</li>
+        </ul>
+        <div class="ph-tables" id="ph-tables"></div>
+        <p class="note">本文はこの端末のブラウザの中だけに保存されます。</p>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        へちま言語ラボ（正式名 <i>luffa lang labo</i>）。
+        発音辞書: <a href="https://github.com/cmusphinx/cmudict" rel="noopener">CMU Pronouncing Dictionary</a>（BSD 系）。
+        語彙と語のありふれ度: <a href="https://wordlist.aspell.net/" rel="noopener">SCOWL</a>（Copyright 2000-2018 Kevin Atkinson）。
+      </p>
+    </footer>
+
+    <script type="module" src="/src/pages/phonics.ts"></script>
+  </body>
+</html>

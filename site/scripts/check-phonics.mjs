@@ -1,0 +1,86 @@
+// フォニックス入力（/phonics/）の割り当てと照合の規則を固定する（docs/phonics-gamepad.md）。
+//
+// ここが守るのは:
+//   1. 割り当て表（十字キー・LB・RT × 右手のボタン → 音素 / 数字）が仕様メモのとおりであること
+//   2. 「母音 + r」と分けて打っても、r のついた母音 1 つと同じキーになること
+//   3. 辞書から引いた候補の先頭（綴りを知らなくても出る語・同音語の優先順・ゆるい照合）
+//   4. LT のシフトの掛かり方
+//
+//   node scripts/check-phonics.mjs
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+// layout.ts / engine.ts は DOM も import も持たないので、その場で JS にして読み込める
+const load = async (rel) => {
+  const js = ts.transpileModule(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
+  }).outputText;
+  return import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
+};
+const { resolve } = await load("../src/phonics/layout.ts");
+const { keyOf, candidates, applyShift } = await load("../src/phonics/engine.ts");
+const dict = JSON.parse(readFileSync(fileURLToPath(new URL("../public/phonics/dict.json", import.meta.url)), "utf8"));
+
+let fail = 0;
+let pass = 0;
+const eq = (name, got, want) => {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g !== w) { console.log(`NG ${name}\n   got  ${g}\n   want ${w}`); fail++; }
+  else pass++;
+};
+const ph = (dir, lb, rt, face) => {
+  const r = resolve(dir, lb, rt, face);
+  return r ? (r.kind === "phoneme" ? r.phoneme.id : r.ch) : null;
+};
+
+// --- 1. 割り当て表 ---
+eq("← = p 行", ["X", "Y", "B", "A"].map((f) => ph("left", false, false, f)), ["P", "T", "CH", "K"]);
+eq("LB+← = b 行（有声は同じ位置）", ["X", "Y", "B", "A"].map((f) => ph("left", true, false, f)), ["B", "D", "JH", "G"]);
+eq("↑ = f 行", ["X", "Y", "B", "A"].map((f) => ph("up", false, false, f)), ["F", "TH", "S", "SH"]);
+eq("LB+↑ = v 行", ["X", "Y", "B", "A"].map((f) => ph("up", true, false, f)), ["V", "DH", "Z", "ZH"]);
+eq("→ = m 行", ["X", "Y", "B", "A"].map((f) => ph("right", false, false, f)), ["M", "N", "HH", "NG"]);
+eq("↓ = w 行", ["X", "Y", "B", "A"].map((f) => ph("down", false, false, f)), ["W", "L", "R", "Y"]);
+eq("子音の行の RB は空き", ph("left", false, false, "RB"), null);
+eq("LB+→ は空き", ph("right", true, false, "X"), null);
+eq("十字キーなし = 1〜5", ["RB", "X", "Y", "B", "A"].map((f) => ph("none", false, false, f)), ["1", "2", "3", "4", "5"]);
+eq("LB+なし = 6〜0", ["RB", "X", "Y", "B", "A"].map((f) => ph("none", true, false, f)), ["6", "7", "8", "9", "0"]);
+eq("RT = 短母音 a e i o u", ["RB", "X", "Y", "B", "A"].map((f) => ph("none", false, true, f)), ["AE", "EH", "IH", "AA", "AH"]);
+eq("RT+→ = 長母音", ["RB", "X", "Y", "B", "A"].map((f) => ph("right", false, true, f)), ["EY", "IY", "AY", "OW", "UW"]);
+eq("RT+↑ = r のついた母音", ["RB", "X", "Y", "B", "A"].map((f) => ph("up", false, true, f)), ["AAR", "EHR", "IHR", "AOR", "ER"]);
+eq("RT+← = その他", ["RB", "X", "Y", "B", "A"].map((f) => ph("left", false, true, f)), ["AO", "AH", "OY", "UH", "AW"]);
+eq("RT+↓ の A = tour", ph("down", false, true, "A"), "UHR");
+eq("RT のときは LB を見ない", ph("none", true, true, "RB"), "AE");
+
+// --- 2. 母音 + r ---
+eq("a + r = ar", keyOf(["K", "AA", "R"]), "K AAR");
+eq("ar を 1 つで打つのと同じ", keyOf(["K", "AAR"]), "K AAR");
+eq("er の後の r はまとめない", keyOf(["ER", "R"]), "ER R");
+eq("語頭の r はそのまま", keyOf(["R", "EH", "D"]), "R EH D");
+
+// --- 3. 辞書 ---
+const top = (ids) => candidates(dict, ids)[0] ?? null;
+eq("knife（kn を知らなくても）", top(["N", "AY", "F"]), "knife");
+eq("phone", top(["F", "OW", "N"]), "phone");
+eq("city", top(["S", "IH", "T", "IY"]), "city");
+eq("strength", top(["S", "T", "R", "EH", "NG", "TH"]), "strength");
+eq("I が eye より先（優先順）", candidates(dict, ["AY"]).slice(0, 2), ["I", "eye"]);
+eq("to too two の順", candidates(dict, ["T", "UW"]).slice(0, 3), ["to", "too", "two"]);
+eq("大文字と小文字の重複は残さない", candidates(dict, ["AY"]).filter((w) => w.toLowerCase() === "i").length, 1);
+eq("there（r のついた母音で）", top(["DH", "EHR"]), "there");
+eq("there（母音 + r で）", top(["DH", "EH", "R"]), "there");
+eq("about を ə で", top(["AH", "B", "AW", "T"]), "about");
+eq("o + r は far の次に for", candidates(dict, ["F", "AA", "R"]).slice(0, 2), ["far", "for"]);
+eq("or を 1 つで打てば for が先頭", top(["F", "AOR"]), "for");
+eq("cute を y なしで（ゆるい照合は後ろ）", candidates(dict, ["K", "UW", "T"]).slice(0, 2), ["coot", "cute"]);
+eq("cute を y つきで", top(["K", "Y", "UW", "T"]), "cute");
+eq("音が無ければ候補なし", candidates(dict, []), []);
+
+// --- 4. シフト ---
+eq("Shift は頭だけ", applyShift("london", "shift"), "London");
+eq("Caps は全部", applyShift("nasa", "caps"), "NASA");
+eq("CAPS も全部", applyShift("ok", "capsLock"), "OK");
+eq("なしはそのまま", applyShift("I", "off"), "I");
+
+console.log(`check-phonics: ${pass} ok, ${fail} NG`);
+if (fail) process.exit(1);

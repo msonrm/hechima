@@ -1,0 +1,145 @@
+// ゲームパッドの読み取り（Gamepad API の polling）。割り当ての意味は持たず、
+// 「何を押さえたまま、どの右手のボタンを押したか」とスティック・LT・Start の出来事を渡す。
+// gamepad-engine（日本語版）は同梱の成果物で手を入れられないので、英語版はここで別に読む。
+
+import { FACE, FACE_ORDER, type Dir, type FaceName } from "./layout";
+
+export type PadEvent =
+  | { t: "face"; face: FaceName; dir: Dir; lb: boolean; rt: boolean }
+  | { t: "rstick"; dir: Exclude<Dir, "none"> }
+  | { t: "lstick"; dir: Exclude<Dir, "none"> }
+  | { t: "lt"; kind: "tap" | "long" }
+  | { t: "start" };
+
+export interface PadState {
+  connected: boolean;
+  name: string | null;
+  dir: Dir;
+  lb: boolean;
+  rt: boolean;
+  lt: boolean;
+  /** 押されている右手のボタン */
+  faces: Set<FaceName>;
+}
+
+const LB = 4;
+const LT = 6;
+const RT = 7;
+const START = 9;
+const D_UP = 12;
+const D_DOWN = 13;
+const D_LEFT = 14;
+const D_RIGHT = 15;
+/** LT の長押し（永続 Caps Lock）の閾値。GiME と同じ 0.5 秒 */
+const LT_LONG_MS = 500;
+/** スティックを倒したとみなす量と、戻したとみなす量 */
+const STICK_ON = 0.6;
+const STICK_OFF = 0.3;
+
+function pressed(gp: Gamepad, i: number): boolean {
+  const b = gp.buttons[i];
+  return !!b && (b.pressed || b.value > 0.5);
+}
+
+function dirOf(gp: Gamepad): Dir {
+  if (pressed(gp, D_LEFT)) return "left";
+  if (pressed(gp, D_UP)) return "up";
+  if (pressed(gp, D_RIGHT)) return "right";
+  if (pressed(gp, D_DOWN)) return "down";
+  return "none";
+}
+
+/** スティックの向き（倒していなければ none。斜めは大きいほうの軸） */
+function stickDir(x: number, y: number, on: boolean): Dir {
+  const m = Math.max(Math.abs(x), Math.abs(y));
+  if (m < (on ? STICK_OFF : STICK_ON)) return "none";
+  if (Math.abs(x) >= Math.abs(y)) return x < 0 ? "left" : "right";
+  return y < 0 ? "up" : "down";
+}
+
+export interface PadController {
+  stop(): void;
+}
+
+export function startPad(opts: {
+  onEvent: (e: PadEvent) => void;
+  onState: (s: PadState) => void;
+  /** テスト用: navigator.getGamepads の差し替え */
+  getGamepads?: () => (Gamepad | null)[];
+}): PadController {
+  const getPads = opts.getGamepads ?? (() => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []));
+  let raf = 0;
+  let stopped = false;
+  const prevFace = new Set<FaceName>();
+  let prevStart = false;
+  let ltDownAt: number | null = null;
+  let ltLongFired = false;
+  let rDir: Dir = "none";
+  let lDir: Dir = "none";
+  let lastStateKey = "";
+
+  const tick = () => {
+    if (stopped) return;
+    raf = requestAnimationFrame(tick);
+    const gp = getPads().find((p): p is Gamepad => !!p && p.connected !== false) ?? null;
+    if (!gp) {
+      emitState({ connected: false, name: null, dir: "none", lb: false, rt: false, lt: false, faces: new Set() });
+      return;
+    }
+    const dir = dirOf(gp);
+    const lb = pressed(gp, LB);
+    const rt = pressed(gp, RT);
+    const lt = pressed(gp, LT);
+    const faces = new Set<FaceName>();
+    for (const f of FACE_ORDER) if (pressed(gp, FACE[f])) faces.add(f);
+
+    // 右手のボタン: 押した瞬間に、そのとき押さえているものと組み合わせて 1 つ出す
+    for (const f of FACE_ORDER) {
+      if (faces.has(f) && !prevFace.has(f)) opts.onEvent({ t: "face", face: f, dir, lb, rt });
+    }
+    prevFace.clear();
+    for (const f of faces) prevFace.add(f);
+
+    // LT: 単押し = 巡回、0.5 秒以上 = 永続 Caps Lock（押している間に閾値を越えた時点で 1 回）
+    const now = performance.now();
+    if (lt && ltDownAt === null) {
+      ltDownAt = now;
+      ltLongFired = false;
+    } else if (lt && ltDownAt !== null && !ltLongFired && now - ltDownAt >= LT_LONG_MS) {
+      ltLongFired = true;
+      opts.onEvent({ t: "lt", kind: "long" });
+    } else if (!lt && ltDownAt !== null) {
+      if (!ltLongFired) opts.onEvent({ t: "lt", kind: "tap" });
+      ltDownAt = null;
+    }
+
+    const start = pressed(gp, START);
+    if (start && !prevStart) opts.onEvent({ t: "start" });
+    prevStart = start;
+
+    // スティック: 向きに入った瞬間に 1 回
+    const r = stickDir(gp.axes[2] ?? 0, gp.axes[3] ?? 0, rDir !== "none");
+    if (r !== "none" && r !== rDir) opts.onEvent({ t: "rstick", dir: r });
+    rDir = r;
+    const l = stickDir(gp.axes[0] ?? 0, gp.axes[1] ?? 0, lDir !== "none");
+    if (l !== "none" && l !== lDir) opts.onEvent({ t: "lstick", dir: l });
+    lDir = l;
+
+    emitState({ connected: true, name: gp.id, dir, lb, rt, lt, faces });
+  };
+
+  function emitState(s: PadState) {
+    const key = `${s.connected}|${s.name}|${s.dir}|${s.lb}|${s.rt}|${s.lt}|${[...s.faces].join()}`;
+    if (key === lastStateKey) return;
+    lastStateKey = key;
+    opts.onState(s);
+  }
+
+  raf = requestAnimationFrame(tick);
+  return {
+    stop() {
+      stopped = true;
+      cancelAnimationFrame(raf);
+    },
+  };
+}

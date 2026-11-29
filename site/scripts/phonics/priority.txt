@@ -1,0 +1,134 @@
+# フォニックス入力（/phonics/）の同音語の優先順（手書き）。
+# 同じ発音の候補の中で、上に書いた語ほど先に出る。グループどうしの並びには意味がない。
+# 頻度データから作ったものではない（docs/phonics-gamepad.md「辞書」）。
+# 1 行に 1 グループ。左から順に優先する。
+a uh
+and und
+I eye aye ay ai
+to too two
+for four fore
+by buy bye
+be bee
+you u yew ewe
+are our
+one won
+so sew sow
+we wee
+he hee
+me mi
+in inn
+or ore oar
+an ann
+no know
+new knew gnu
+not knot
+right write rite
+there their they're
+here hear
+see sea
+would wood
+which witch
+where wear ware
+whether weather
+week weak
+way weigh whey
+wait weight
+meet meat mete
+made maid
+its it's
+your you're yore
+been bin
+some sum
+son sun
+knows nose
+peace piece
+plane plain
+rain reign rein
+road rode rowed
+sale sail
+tale tail
+through threw
+whole hole
+all awl
+allowed aloud
+break brake
+sent cent scent
+die dye
+fair fare
+flower flour
+heard herd
+him hymn
+male mail
+pair pear pare
+poor pour pore
+principle principal
+read reed
+seem seam
+site sight cite
+steel steal
+tea tee
+toe tow
+blue blew
+sell cell
+dear deer
+do due dew
+find fined
+flew flu flue
+high hi
+hey hay
+night knight
+led lead
+past passed
+missed mist
+morning mourning
+oh owe
+presents presence
+wrap rap
+rows rose
+seen scene
+soul sole
+stare stair
+sweet suite
+tied tide
+war wore
+whose who's
+wine whine
+eight ate
+air heir ere
+I'll aisle isle
+bare bear
+cause caws
+close clothes
+course coarse
+creek creak
+days daze
+fourth forth
+great grate
+guest guessed
+hall haul
+higher hire
+idle idol
+lesson lessen
+mind mined
+none nun
+pain pane
+pail pale
+peak peek pique
+plum plumb
+pray prey
+rest wrest
+role roll
+root route
+seller cellar
+stake steak
+wade weighed
+waist waste
+weed we'd
+we'll wheel
+whale wail
+you'll yule
+
+will we'll
+very vary
+I'd eyed
+hours ours hour's

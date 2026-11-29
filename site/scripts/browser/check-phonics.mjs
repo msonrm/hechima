@@ -1,0 +1,175 @@
+// /phonics/ をヘッドレス Chromium で確かめる（ビルド時の検査ではなく、手で回す確認用）。
+//
+//   PW_DIR=/tmp/pw node site/scripts/browser/check-phonics.mjs [base] [screenshot.png]
+//     base: 既定 http://localhost:4789（`cd site && npm run build && npx vite preview --port 4789`）
+//
+// navigator.getGamepads を偽のパッドに差し替え、「押さえたまま押す」を 1 フレームずつ進めて打つ:
+//   1. knife を音で打つ（n + RT i_e + f）→ 候補の先頭が knife、右スティック↓ で「knife 」
+//   2. I（RT i_e）→ 左スティック↓ で eye を選んで確定
+//   3. 右スティック↓ をすばやくもう 1 回 → 空白がピリオドに変わる
+//   4. LT 単押し（Shift）+ phone → 「Phone」、Shift は 1 語で解ける
+//   5. 右スティック← で打ちかけの音が 1 つ消える / 打ちかけが無ければ 1 文字消える
+//   6. 十字キーなし + RB = 「1」、LB + A = 「0」
+//   7. 母音 + r（RT o + r）でも or の候補（for）が出る（far の次）
+import { existsSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { homedir } from "node:os";
+
+const { chromium } = createRequire(join(process.env.PW_DIR ?? process.cwd(), "_"))("playwright-core");
+const base = process.argv[2] ?? "http://localhost:4789";
+const shot = process.argv[3];
+
+function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const cache = join(homedir(), ".cache/ms-playwright");
+  for (const dir of existsSync(cache) ? readdirSync(cache) : []) {
+    if (!dir.startsWith("chromium_headless_shell")) continue;
+    for (const sub of ["chrome-linux/headless_shell", "chrome-headless-shell-linux64/chrome-headless-shell"]) {
+      const p = join(cache, dir, sub);
+      if (existsSync(p)) return p;
+    }
+  }
+  throw new Error("ブラウザが見つからない。CHROME_PATH で指定するか README.md を参照");
+}
+
+let failed = 0;
+const check = (name, ok, detail = "") => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? "  " + detail : ""}`);
+  if (!ok) failed++;
+};
+
+const browser = await chromium.launch({ executablePath: findChrome() });
+const page = await browser.newPage({ viewport: { width: 900, height: 900 }, deviceScaleFactor: shot ? 2 : 1 });
+page.on("pageerror", (e) => check("ページエラーなし", false, e.message));
+
+// 偽のゲームパッド（W3C Standard Gamepad: ボタン 17 個・軸 4 本）
+await page.addInitScript(() => {
+  const pad = {
+    id: "fake pad (STANDARD GAMEPAD)",
+    index: 0,
+    connected: true,
+    mapping: "standard",
+    timestamp: 0,
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    axes: [0, 0, 0, 0],
+  };
+  window.__pad = pad;
+  navigator.getGamepads = () => [pad];
+});
+
+await page.goto(`${base}/phonics/?cb=${Date.now()}`);
+await page.waitForFunction(() => window.__phonics, null, { timeout: 15000 });
+
+const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, START: 9, up: 12, down: 13, left: 14, right: 15 };
+const frames = (n = 2) => page.evaluate((n) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+const set = (idx, on) => page.evaluate(([i, on]) => { window.__pad.buttons[i] = { pressed: on, touched: on, value: on ? 1 : 0 }; }, [idx, on]);
+const axis = (i, v) => page.evaluate(([i, v]) => { window.__pad.axes[i] = v; }, [i, v]);
+
+/** 押さえたまま押す: hold（十字キー・LB・RT）を押さえ、face を押して離し、hold を離す */
+async function chord(face, ...hold) {
+  for (const h of hold) await set(BTN[h], true);
+  await frames();
+  await set(BTN[face], true);
+  await frames();
+  await set(BTN[face], false);
+  for (const h of hold) await set(BTN[h], false);
+  await frames();
+}
+/** スティックを倒して戻す（右 = 軸 2/3、左 = 軸 0/1） */
+async function stick(side, dir) {
+  const [x, y] = side === "R" ? [2, 3] : [0, 1];
+  const v = { left: [x, -1], right: [x, 1], up: [y, -1], down: [y, 1] }[dir];
+  await axis(v[0], v[1]);
+  await frames();
+  await axis(v[0], 0);
+  await frames();
+}
+const state = () => page.evaluate(() => ({ text: window.__phonics.text(), comp: window.__phonics.composing(), ...window.__phonics.candidates() }));
+
+// 0. 本文を空にして始める（localStorage に残っていることがある）
+page.on("dialog", (d) => d.accept());
+await page.click('[data-ph="clear"]');
+
+// 1. knife
+await chord("Y", "right"); // n
+await chord("Y", "RT", "right"); // i_e
+await chord("X", "up"); // f
+let s = await state();
+check("knife の音が 3 つ入る", JSON.stringify(s.comp) === JSON.stringify(["N", "AY", "F"]), JSON.stringify(s.comp));
+check("候補の先頭が knife", s.list[0] === "knife", JSON.stringify(s.list));
+check("ポップアップが出る", await page.locator(".ph-cands .cand-row.selected").count() === 1);
+if (shot) await page.screenshot({ path: shot });
+await stick("R", "down");
+s = await state();
+check("右スティック↓ で確定と空白", s.text === "knife ", JSON.stringify(s.text));
+
+// 2. I → eye
+await chord("Y", "RT", "right");
+s = await state();
+check("I が先頭", s.list[0] === "I", JSON.stringify(s.list));
+await stick("L", "down");
+s = await state();
+check("左スティック↓ で 2 番目", s.selected === 1 && s.list[1] === "eye");
+await stick("R", "down");
+s = await state();
+check("eye で確定", s.text === "knife eye ", JSON.stringify(s.text));
+
+// 3. すばやくもう 1 回 → ピリオド
+await stick("R", "down");
+s = await state();
+check("2 回目で空白がピリオドに", s.text === "knife eye.", JSON.stringify(s.text));
+
+// 4. Shift + phone（空白を打ってから LT。空白・記号では Shift が解けるため）
+await stick("R", "down");
+s = await state();
+// 直前がピリオドなので、400ms の窓の中なら 3 回目 = カンマに差し替わる（GiME の仕様どおり）。窓の外なら空白
+check("3 回目はカンマ（窓の中）か空白（窓の外）", s.text === "knife eye," || s.text === "knife eye. ", JSON.stringify(s.text));
+if (s.text === "knife eye,") await stick("R", "down");
+await set(BTN.LT, true); await frames(); await set(BTN.LT, false); await frames();
+await chord("X", "up"); // f
+await chord("B", "RT", "right"); // o_e
+await chord("Y", "right"); // n
+s = await state();
+check("phone が先頭", s.list[0] === "phone", JSON.stringify(s.list));
+await stick("R", "down");
+s = await state();
+check("Shift で Phone", s.text.endsWith("Phone "), JSON.stringify(s.text));
+await chord("Y", "left"); // t
+await chord("A", "RT", "right"); // u_e
+await stick("R", "down");
+s = await state();
+check("Shift は 1 語で解ける（to）", s.text.endsWith("Phone to "), JSON.stringify(s.text));
+
+// 5. バックスペース
+await chord("X", "left"); // p
+await chord("Y", "left"); // t
+await stick("R", "left");
+s = await state();
+check("打ちかけの音が 1 つ消える", JSON.stringify(s.comp) === JSON.stringify(["P"]), JSON.stringify(s.comp));
+await stick("R", "left");
+await stick("R", "left");
+s = await state();
+check("打ちかけが無ければ 1 文字消える", s.text.endsWith("Phone to") && s.comp.length === 0, JSON.stringify(s.text));
+
+// 6. 数字
+await chord("RB");
+await chord("A", "LB");
+s = await state();
+check("1 と 0", s.text.endsWith("Phone to10"), JSON.stringify(s.text));
+
+// 7. 母音 + r
+await chord("X", "up"); // f
+await chord("B", "RT"); // o（短母音）
+await chord("B", "down"); // r
+s = await state();
+check("o + r でも for が候補に入る", s.list.slice(0, 2).join() === "far,for", JSON.stringify(s.list));
+
+// 案内図: RT を押さえると母音の行になる
+await set(BTN.RT, true); await frames();
+check("案内図が短母音の行", (await page.locator(".ph-row b").textContent()) === "短母音");
+await set(BTN.RT, false); await frames();
+
+await browser.close();
+console.log(failed ? `${failed} 件 FAIL` : "すべて ok");
+process.exit(failed ? 1 : 0);
