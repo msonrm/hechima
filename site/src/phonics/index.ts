@@ -316,8 +316,8 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
   }
 
   /**
-   * 案内図（日本語版のゲームパッドの図にならう）: 左 = LT・LB と十字キー、中央 = いま押すと入る音、
-   * 右 = RB・RT とフェイスボタン、右端 = 左右のスティック。押しているボタンは光る。
+   * 案内図（日本語版のゲームパッドの図にならう）: 左から、左スティック・LT/LB と十字キー・いま押すと入る音・
+   * RB/RT とフェイスボタン・右スティックの順に横に並べる（実物の左右と同じ側）。押しているボタンは光る。
    */
   function renderGuide() {
     const { dir, lb, rt, lt, faces, lDir = "none", rDir = "none", l3 = false, start = false } = padState;
@@ -328,13 +328,19 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       if (!r) return { main: "", ex: "" };
       return r.kind === "char" ? { main: r.ch, ex: "" } : { main: r.phoneme.label, ex: r.phoneme.example };
     };
-    // 十字キーの各方向の行の名前
-    const dpadLabel = (d: Dir): string => {
-      if (rt) return ({ none: "短", left: "他", up: "r", right: "長", down: "ure" } as Record<Dir, string>)[d];
-      if (d === "none") return "数字";
-      return CONSONANTS[lb ? "lb" : "plain"][d]?.X?.label ?? "";
+    // 十字キーの各マス: その方向を押さえたときにフェイスボタンで入る音を、フェイスボタンと同じ向きに並べる
+    // （左 = X、上 = Y、右 = B、下 = A。RB の音がある行は右上に添える）。LB・RT を押すとマスの中身も変わる
+    const dp = (d: Dir) => {
+      const m = preview(d, lb, rt);
+      const lab = (f: FaceName) => {
+        const r = m[f];
+        return !r ? "" : r.kind === "char" ? r.ch : r.phoneme.label;
+      };
+      const any = FACE_ORDER.some((f) => m[f]);
+      const cell = (f: FaceName) => `<span class="ph-gp-m ph-gp-m-${f}">${esc(lab(f))}</span>`;
+      return `<div class="ph-gp-dpad${d === "none" ? " ph-gp-dmid" : ""}${on(dir === d)}${any ? "" : " ph-gp-empty"}" title="${esc(rowName(d, lb, rt))}">
+        ${FACE_ORDER.map(cell).join("")}</div>`;
     };
-    const dp = (d: Dir) => `<div class="ph-gp-dpad${d === "none" ? " ph-gp-mid" : ""}${on(dir === d && d !== "none")}">${esc(dpadLabel(d))}</div>`;
     const face = (f: FaceName) => {
       const { main, ex } = labelOf(f);
       return `<div class="ph-gp-face${on(faces.has(f))}${main ? "" : " ph-gp-empty"}"><b>${esc(main)}</b><small>${esc(ex)}</small></div>`;
@@ -359,9 +365,10 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
         </div></div>`;
     guideEl.innerHTML = `
       <div class="ph-gp-fig">
+        ${stick("左スティック", lDir, ls, composingNow ? "確定" : "改行", l3)}
         <div class="ph-gp-col">
-          <div class="ph-gp-shs">${shoulder("LT", shiftLabel, lt)}${shoulder("LB", rt ? "" : "有声", lb, rt ? " ph-gp-empty" : "")}</div>
-          <div class="ph-gp-grid">
+          <div class="ph-gp-shs">${shoulder("LB", rt ? "" : "有声", lb, rt ? " ph-gp-empty" : "")}${shoulder("LT", shiftLabel, lt)}</div>
+          <div class="ph-gp-grid ph-gp-dgrid">
             <i></i>${dp("up")}<i></i>
             ${dp("left")}${dp("none")}${dp("right")}
             <i></i>${dp("down")}<i></i>
@@ -374,17 +381,14 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
           <span class="ph-gp-badge${rt ? " ph-gp-show" : ""}">母音</span>
         </div>
         <div class="ph-gp-col">
-          <div class="ph-gp-shs">${shoulder("RB", rb.main, faces.has("RB"))}${shoulder("RT", "母音/ə", rt)}</div>
+          <div class="ph-gp-shs">${shoulder("RT", "母音/ə", rt)}${shoulder("RB", rb.main, faces.has("RB"))}</div>
           <div class="ph-gp-grid">
             <i></i>${face("Y")}<i></i>
             ${face("X")}<div class="ph-gp-face ph-gp-mid"></div>${face("B")}
             <i></i>${face("A")}<i></i>
           </div>
         </div>
-        <div class="ph-gp-sticks">
-          ${stick("右スティック", rDir, { up: "'", down: "␣.,", left: "BS", right: "/" }, "", false)}
-          ${stick("左スティック", lDir, ls, composingNow ? "確定" : "改行", l3)}
-        </div>
+        ${stick("右スティック", rDir, { up: "'", down: "␣.,", left: "BS", right: "/" }, "", false)}
       </div>
       <p class="ph-gp-guide">
         <span>RT 単押し = ə</span><span>LT = Shift / Caps（長押し CAPS）</span>
