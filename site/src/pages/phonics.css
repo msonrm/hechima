@@ -48,8 +48,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 14px 18px;
-  padding: 16px 12px;
+  gap: 14px 10px;
+  padding: 16px 8px;
   border-radius: 16px;
   background: color-mix(in srgb, var(--line) 35%, var(--bg));
 }
@@ -69,7 +69,7 @@
 }
 .ph-gp-sh b { font-size: 0.85rem; line-height: 1.1; }
 .ph-gp-sh small { font-size: 0.6rem; line-height: 1.1; color: var(--muted); font-family: ui-monospace, monospace; }
-.ph-gp-grid { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 4px; }
+.ph-gp-grid { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
 .ph-gp-dpad, .ph-gp-face, .ph-gp-s {
   display: flex;
   flex-direction: column;
@@ -80,7 +80,27 @@
   border: 1px solid var(--line);
   color: var(--fg);
 }
-.ph-gp-dpad { border-radius: 8px; font-weight: 700; font-size: 0.95rem; }
+.ph-gp-grid.ph-gp-dgrid { grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(3, 60px); }
+/* 十字キーの 1 マス = 小さな菱形。中の並びはフェイスボタンと同じ向き（RB は左上） */
+.ph-gp-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  grid-template-areas: "rb y ." "x . b" ". a .";
+  place-items: center;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 0.66rem;
+  line-height: 1;
+}
+.ph-gp-dmid { border-style: dashed; }
+.ph-gp-m { white-space: nowrap; }
+.ph-gp-m-RB { grid-area: rb; color: var(--muted); font-weight: 400; }
+.ph-gp-m-X { grid-area: x; }
+.ph-gp-m-Y { grid-area: y; }
+.ph-gp-m-B { grid-area: b; }
+.ph-gp-m-A { grid-area: a; }
+.ph-gp-on .ph-gp-m { color: var(--bg); }
 .ph-gp-face { border-radius: 999px; }
 .ph-gp-face b { font-size: 1rem; line-height: 1.1; }
 .ph-gp-face small { font-size: 0.58rem; line-height: 1.1; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -89,7 +109,7 @@
 .ph-gp-empty { opacity: 0.4; }
 .ph-gp-on, .ph-gp-on small { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--bg) !important; opacity: 1; }
 .ph-gp-on-text { color: var(--accent); font-weight: 700; }
-.ph-gp-preview { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 6.5rem; }
+.ph-gp-preview { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 5rem; }
 .ph-gp-row { font-size: 0.75rem; color: var(--muted); text-align: center; }
 .ph-gp-big { font-size: 2.6rem; font-weight: 800; line-height: 1.1; color: var(--line); }
 .ph-gp-big.ph-gp-lit { color: var(--accent); }
@@ -97,7 +117,7 @@
 .ph-gp-badge { border-radius: 999px; padding: 0 10px; font-size: 0.7rem; font-weight: 700; background: var(--accent); color: var(--bg); visibility: hidden; }
 .ph-gp-badge.ph-gp-show { visibility: visible; }
 .ph-gp-stick { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.ph-gp-stick .ph-gp-grid { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 34px); gap: 2px; }
+.ph-gp-stick .ph-gp-grid { grid-template-columns: repeat(3, 30px); grid-template-rows: repeat(3, 30px); gap: 2px; }
 .ph-gp-cap { font-size: 0.65rem; color: var(--muted); }
 .ph-gp-guide {
   display: flex;

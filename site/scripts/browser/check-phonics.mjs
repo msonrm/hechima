@@ -218,7 +218,9 @@ await set(BTN.RT, true); await frames();
 check("案内図が短母音の行", (await page.locator(".ph-gp-row").textContent()) === "短母音");
 check("RT を押すと母音のバッジ", await page.locator(".ph-gp-badge.ph-gp-show").count() === 1);
 await set(BTN.RT, false); await frames();
-check("十字キーに行の名前（← = p）", (await page.locator(".ph-gp-dpad").nth(1).textContent()) === "p");
+const leftCell = await page.locator(".ph-gp-dpad").nth(1).evaluate((el) => ["X", "Y", "B", "A"].map((f) => el.querySelector(`.ph-gp-m-${f}`).textContent));
+check("十字キー← のマスに p t ch k（フェイスボタンと同じ向き）", leftCell.join() === "p,t,ch,k", leftCell.join());
+check("肩ボタンの並び（左 LB・LT / 右 RT・RB）", (await page.locator(".ph-gp-sh small").allTextContents()).join() === "LB,LT,RT,RB");
 
 await browser.close();
 console.log(failed ? `${failed} 件 FAIL` : "すべて ok");
