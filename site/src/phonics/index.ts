@@ -316,8 +316,8 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
   }
 
   /**
-   * 案内図（日本語版のゲームパッドの図にならう）: 左 = LT・LB と十字キー、中央 = いま押すと入る音、
-   * 右 = RB・RT とフェイスボタン、右端 = 左右のスティック。押しているボタンは光る。
+   * 案内図（日本語版のゲームパッドの図にならう）: 左から、左スティック・LT/LB と十字キー・いま押すと入る音・
+   * RB/RT とフェイスボタン・右スティックの順に横に並べる（実物の左右と同じ側）。押しているボタンは光る。
    */
   function renderGuide() {
     const { dir, lb, rt, lt, faces, lDir = "none", rDir = "none", l3 = false, start = false } = padState;
@@ -359,6 +359,7 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
         </div></div>`;
     guideEl.innerHTML = `
       <div class="ph-gp-fig">
+        ${stick("左スティック", lDir, ls, composingNow ? "確定" : "改行", l3)}
         <div class="ph-gp-col">
           <div class="ph-gp-shs">${shoulder("LT", shiftLabel, lt)}${shoulder("LB", rt ? "" : "有声", lb, rt ? " ph-gp-empty" : "")}</div>
           <div class="ph-gp-grid">
@@ -381,10 +382,7 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
             <i></i>${face("A")}<i></i>
           </div>
         </div>
-        <div class="ph-gp-sticks">
-          ${stick("右スティック", rDir, { up: "'", down: "␣.,", left: "BS", right: "/" }, "", false)}
-          ${stick("左スティック", lDir, ls, composingNow ? "確定" : "改行", l3)}
-        </div>
+        ${stick("右スティック", rDir, { up: "'", down: "␣.,", left: "BS", right: "/" }, "", false)}
       </div>
       <p class="ph-gp-guide">
         <span>RT 単押し = ə</span><span>LT = Shift / Caps（長押し CAPS）</span>

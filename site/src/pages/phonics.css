@@ -41,7 +41,7 @@
 .ph-shift.ph-notice { color: var(--fg); }
 
 /* 案内図（日本語版のゲームパッドの図にならう）: 左 = LT・LB と十字キー、中央 = いま入る音、
-   右 = RB・RT とフェイスボタン、右端 = 左右のスティック。押しているものは --accent で光る */
+   右 = RB・RT とフェイスボタン。左右のスティックはそれぞれ外側の端。押しているものは --accent で光る */
 .ph-gp { margin-block: 12px; }
 .ph-gp-fig {
   display: flex;
@@ -96,7 +96,6 @@
 .ph-gp-ex { font-size: 0.75rem; color: var(--muted); min-height: 1.2em; }
 .ph-gp-badge { border-radius: 999px; padding: 0 10px; font-size: 0.7rem; font-weight: 700; background: var(--accent); color: var(--bg); visibility: hidden; }
 .ph-gp-badge.ph-gp-show { visibility: visible; }
-.ph-gp-sticks { display: flex; gap: 12px; }
 .ph-gp-stick { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ph-gp-stick .ph-gp-grid { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 34px); gap: 2px; }
 .ph-gp-cap { font-size: 0.65rem; color: var(--muted); }
