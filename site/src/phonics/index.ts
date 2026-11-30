@@ -5,7 +5,7 @@
 // カーソル移動・範囲選択・物理キーボードは扱わない）。
 
 import { applyShift, candidates, loadDict, type PhonicsDict, type ShiftState } from "./engine";
-import { FACE_ORDER, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
+import { FACE_ORDER, SCHWA, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
 import { startPad, type PadEvent, type PadState } from "./pad";
 
 /** 右スティック↓ の 2 回目・3 回目を受け付ける間隔（GiME と同じ 400ms） */
@@ -170,6 +170,10 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
         if (cands.length > 0 && (e.dir === "down" || e.dir === "up")) {
           sel = (sel + (e.dir === "down" ? 1 : cands.length - 1)) % cands.length;
         }
+        break;
+      case "rtTap":
+        composing.push(SCHWA);
+        recompute();
         break;
       case "start":
         composing = [];

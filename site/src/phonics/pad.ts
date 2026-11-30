@@ -9,7 +9,9 @@ export type PadEvent =
   | { t: "rstick"; dir: Exclude<Dir, "none"> }
   | { t: "lstick"; dir: Exclude<Dir, "none"> }
   | { t: "lt"; kind: "tap" | "long" }
-  | { t: "start" };
+  | { t: "start" }
+  /** RT を押して、母音のボタンを押さずに離した（ə を 1 つ入れる。押していた時間は見ない） */
+  | { t: "rtTap" };
 
 export interface PadState {
   connected: boolean;
@@ -74,6 +76,9 @@ export function startPad(opts: {
   let stopped = false;
   const prevFace = new Set<FaceName>();
   let prevStart = false;
+  let prevRt = false;
+  /** RT を押している間に右手のボタンを押したか */
+  let rtUsed = false;
   let ltDownAt: number | null = null;
   let ltLongFired = false;
   let rDir: Dir = "none";
@@ -105,8 +110,15 @@ export function startPad(opts: {
 
     // 右手のボタン: 押した瞬間に、そのとき押さえているものと組み合わせて 1 つ出す
     for (const f of FACE_ORDER) {
-      if (faces.has(f) && !prevFace.has(f)) opts.onEvent({ t: "face", face: f, dir, lb, rt });
+      if (faces.has(f) && !prevFace.has(f)) {
+        if (rt) rtUsed = true;
+        opts.onEvent({ t: "face", face: f, dir, lb, rt });
+      }
     }
+    // RT の単押し: 押してから離すまでに右手のボタンを押していなければ ə
+    if (rt && !prevRt) rtUsed = false;
+    if (!rt && prevRt && !rtUsed) opts.onEvent({ t: "rtTap" });
+    prevRt = rt;
     prevFace.clear();
     for (const f of faces) prevFace.add(f);
 

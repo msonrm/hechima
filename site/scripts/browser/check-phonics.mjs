@@ -11,6 +11,7 @@
 //   5. 右スティック← で打ちかけの音が 1 つ消える / 打ちかけが無ければ 1 文字消える
 //   6. 十字キーなし + RB = 「1」、LB + A = 「0」
 //   7. 母音 + r（RT o + r）でも or の候補（for）が出る（far の次）
+//   8. RT を単独で押して離すと ə が入る（about）。母音ボタンを押した RT は ə を足さない
 import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -164,6 +165,19 @@ await chord("B", "RT"); // o（短母音）
 await chord("B", "down"); // r
 s = await state();
 check("o + r でも for が候補に入る", s.list.slice(0, 2).join() === "far,for", JSON.stringify(s.list));
+
+// 8. RT の単押しで ə（about = ə + b + ou + t）
+await stick("R", "down"); // for を確定して空白
+await set(BTN.RT, true); await frames(); await set(BTN.RT, false); await frames();
+await chord("X", "LB", "left"); // b
+await chord("A", "RT", "left"); // ou
+await chord("Y", "left"); // t
+s = await state();
+check("RT 単押しで ə が入る", JSON.stringify(s.comp) === JSON.stringify(["AH", "B", "AW", "T"]), JSON.stringify(s.comp));
+check("about が先頭", s.list[0] === "about", JSON.stringify(s.list));
+await chord("Y", "RT"); // 母音を押した RT は ə を足さない（sit の i）
+s = await state();
+check("母音ボタンを押した RT は ə を足さない", s.comp.length === 5 && s.comp[4] === "IH", JSON.stringify(s.comp));
 
 // 案内図: RT を押さえると母音の行になる
 await set(BTN.RT, true); await frames();
