@@ -81,12 +81,12 @@
   color: var(--fg);
 }
 .ph-gp-grid.ph-gp-dgrid { grid-template-columns: repeat(3, 60px); grid-template-rows: repeat(3, 60px); }
-/* 十字キーの 1 マス = 小さな菱形。中の並びはフェイスボタンと同じ向き（RB は左上） */
+/* 十字キーの 1 マス = 小さな菱形。中の並びはフェイスボタンと同じ向き（RB は右上 = 実物の RB の側） */
 .ph-gp-dpad {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
-  grid-template-areas: "rb y ." "x . b" ". a .";
+  grid-template-areas: ". y rb" "x . b" ". a .";
   place-items: center;
   border-radius: 8px;
   font-weight: 700;

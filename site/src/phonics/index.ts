@@ -329,7 +329,7 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       return r.kind === "char" ? { main: r.ch, ex: "" } : { main: r.phoneme.label, ex: r.phoneme.example };
     };
     // 十字キーの各マス: その方向を押さえたときにフェイスボタンで入る音を、フェイスボタンと同じ向きに並べる
-    // （左 = X、上 = Y、右 = B、下 = A。RB の音がある行は左上に添える）。LB・RT を押すとマスの中身も変わる
+    // （左 = X、上 = Y、右 = B、下 = A。RB の音がある行は右上に添える）。LB・RT を押すとマスの中身も変わる
     const dp = (d: Dir) => {
       const m = preview(d, lb, rt);
       const lab = (f: FaceName) => {
