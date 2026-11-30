@@ -3,7 +3,7 @@
 英語を**綴りではなく音で**打ち、日本語 IME と同じ候補ポップアップで綴りを決める。
 ゲームパッドで、左手で押さえたまま右手で押す（同時押し）1 回が 1 音素。
 
-- 状態: 試作あり（隠しページ https://luffa-lang-labo.dev/phonics/ 。noindex・TOP から張らない）
+- 状態: 公開（https://luffa-lang-labo.dev/phonics/ 。TOP の実験ページ一覧から導線あり。2026-11-30 に隠しページから公開へ）
 - 対象: ゲームパッド版のみ（キーボード版は作らない）
 - 実装: `site/src/phonics/`（割り当て `layout.ts`・照合 `engine.ts`・パッドの読み取り `pad.ts`・画面と案内図 `index.ts`）、
   辞書 `site/public/phonics/dict.json`（`site/scripts/phonics/build-dict.py` で作る）
