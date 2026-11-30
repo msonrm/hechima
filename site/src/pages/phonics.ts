@@ -1,4 +1,4 @@
-// フォニックス入力（ゲームパッド版）の実験ページ。隠しページ（noindex・TOP から張らない）。
+// フォニックス入力（ゲームパッド版）の実験ページ（TOP の実験ページ一覧から導線あり）。
 // 英語を綴りではなく音で打ち、候補ポップアップで綴りを決める。仕様 = docs/phonics-gamepad.md。
 // Mozc は使わない（変換エンジンは site/src/phonics/engine.ts と辞書 /phonics/dict.json）。
 import "./phonics.css";
