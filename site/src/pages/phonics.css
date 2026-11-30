@@ -40,40 +40,75 @@
 .ph-shift { flex: 1 1 auto; min-height: 1.4em; font-size: 0.9rem; }
 .ph-shift.ph-notice { color: var(--fg); }
 
-/* 案内図: いまの押さえ方で、右手の各ボタンが何になるか（RB + フェイスボタンの菱形） */
-.ph-guide { margin-block: 12px; }
-.ph-row { margin: 0 0 6px; }
-.ph-held { color: var(--muted); font-size: 0.85rem; margin-inline-start: 6px; }
-.ph-face {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 5.5rem));
-  grid-template-areas:
-    "rb  .  y  ."
-    ".   x  .  b"
-    ".   .  a  .";
-  gap: 4px;
-  max-width: 100%;
+/* 案内図（日本語版のゲームパッドの図にならう）: 左 = LT・LB と十字キー、中央 = いま入る音、
+   右 = RB・RT とフェイスボタン、右端 = 左右のスティック。押しているものは --accent で光る */
+.ph-gp { margin-block: 12px; }
+.ph-gp-fig {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px 18px;
+  padding: 16px 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--line) 35%, var(--bg));
 }
-.ph-btn {
+.ph-gp-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ph-gp-shs { display: flex; gap: 6px; }
+.ph-gp-sh {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 4px 2px;
-  border: 1px solid var(--line);
+  justify-content: center;
+  min-width: 52px;
+  height: 40px;
+  padding: 0 8px;
   border-radius: 8px;
   background: var(--bg);
-  min-width: 0;
+  border: 1px solid var(--line);
 }
-.ph-btn-RB { grid-area: rb; border-radius: 8px 8px 4px 4px; }
-.ph-btn-X { grid-area: x; }
-.ph-btn-Y { grid-area: y; }
-.ph-btn-B { grid-area: b; }
-.ph-btn-A { grid-area: a; }
-.ph-btn.ph-on { background: var(--focus-bg); }
-.ph-btn.ph-empty { opacity: 0.45; }
-.ph-btn-name { font-size: 0.65rem; color: var(--muted); font-family: ui-monospace, monospace; }
-.ph-btn-main { font-size: 1.1rem; font-weight: 600; min-height: 1.4em; }
-.ph-btn-ex { font-size: 0.7rem; color: var(--muted); min-height: 1.1em; }
+.ph-gp-sh b { font-size: 0.85rem; line-height: 1.1; }
+.ph-gp-sh small { font-size: 0.6rem; line-height: 1.1; color: var(--muted); font-family: ui-monospace, monospace; }
+.ph-gp-grid { display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); gap: 4px; }
+.ph-gp-dpad, .ph-gp-face, .ph-gp-s {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--fg);
+}
+.ph-gp-dpad { border-radius: 8px; font-weight: 700; font-size: 0.95rem; }
+.ph-gp-face { border-radius: 999px; }
+.ph-gp-face b { font-size: 1rem; line-height: 1.1; }
+.ph-gp-face small { font-size: 0.58rem; line-height: 1.1; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-gp-s { border-radius: 999px; font-size: 0.8rem; font-weight: 700; color: var(--muted); border-style: dashed; }
+.ph-gp-mid { background: transparent; border-color: transparent; color: var(--muted); font-size: 0.7rem; font-weight: 400; }
+.ph-gp-empty { opacity: 0.4; }
+.ph-gp-on, .ph-gp-on small { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--bg) !important; opacity: 1; }
+.ph-gp-on-text { color: var(--accent); font-weight: 700; }
+.ph-gp-preview { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 6.5rem; }
+.ph-gp-row { font-size: 0.75rem; color: var(--muted); text-align: center; }
+.ph-gp-big { font-size: 2.6rem; font-weight: 800; line-height: 1.1; color: var(--line); }
+.ph-gp-big.ph-gp-lit { color: var(--accent); }
+.ph-gp-ex { font-size: 0.75rem; color: var(--muted); min-height: 1.2em; }
+.ph-gp-badge { border-radius: 999px; padding: 0 10px; font-size: 0.7rem; font-weight: 700; background: var(--accent); color: var(--bg); visibility: hidden; }
+.ph-gp-badge.ph-gp-show { visibility: visible; }
+.ph-gp-sticks { display: flex; gap: 12px; }
+.ph-gp-stick { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ph-gp-stick .ph-gp-grid { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 34px); gap: 2px; }
+.ph-gp-cap { font-size: 0.65rem; color: var(--muted); }
+.ph-gp-guide {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 14px;
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
 
 /* 割り当て表（静的） */
 .ph-tables { overflow-x: auto; }

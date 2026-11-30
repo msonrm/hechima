@@ -1,11 +1,11 @@
 // フォニックス入力（ゲームパッド版）の本体: 打ちかけの音素・候補ポップアップ・本文・案内図。
 // 仕様 = docs/phonics-gamepad.md。
 //
-// 本文はこのモジュールが持つ文字列で、キャレットは常に末尾（ゲームパッドだけで打つ試作のため、
-// カーソル移動・範囲選択・物理キーボードは扱わない）。
+// 本文はこのモジュールが持つ文字列と、その中のキャレット位置。物理キーボードと範囲選択は扱わない。
+// 左スティックは日本語版のゲームパッドに合わせる: 打ちかけがあれば候補の送り・戻し、無ければカーソル移動。
 
 import { applyShift, candidates, loadDict, type PhonicsDict, type ShiftState } from "./engine";
-import { FACE_ORDER, SCHWA, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
+import { CONSONANTS, FACE_ORDER, SCHWA, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
 import { startPad, type PadEvent, type PadState } from "./pad";
 
 /** 右スティック↓ の 2 回目・3 回目を受け付ける間隔（GiME と同じ 400ms） */
@@ -22,12 +22,16 @@ export interface PhonicsOptions {
 export interface PhonicsHandle {
   /** 現在の本文（確定済みのみ） */
   text(): string;
+  /** キャレットの位置（本文の何文字目の前か） */
+  caret(): number;
   /** 打ちかけの音素 id */
   composing(): string[];
   /** 今の候補と選択位置 */
   candidates(): { list: string[]; selected: number };
   stop(): void;
 }
+
+const ARROW: Record<Dir, string> = { none: "", left: "←", up: "↑", right: "→", down: "↓" };
 
 export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle> {
   const { host } = opts;
@@ -41,7 +45,7 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       <button type="button" data-ph="copy">本文をコピー</button>
       <button type="button" data-ph="clear">本文を消す</button>
     </div>
-    <div class="ph-guide" data-ph="guide"></div>
+    <div class="ph-gp" data-ph="guide"></div>
   `;
   const $ = <T extends HTMLElement>(n: string) => host.querySelector(`[data-ph="${n}"]`) as T;
   const statusEl = $("status");
@@ -56,6 +60,7 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
   } catch {
     /* 保存できない環境でも動く */
   }
+  let caret = text.length;
   let composing: Phoneme[] = [];
   let cands: string[] = [];
   let sel = 0;
@@ -87,8 +92,15 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
     sel = 0;
   };
 
+  /** キャレットの位置に入れる */
   const insert = (s: string) => {
-    text += s;
+    text = text.slice(0, caret) + s + text.slice(caret);
+    caret += s.length;
+    save();
+  };
+  /** キャレットの直前の 1 文字を s に差し替える（右スティック↓ の 2 回目・3 回目） */
+  const replaceBefore = (s: string) => {
+    text = text.slice(0, caret - 1) + s + text.slice(caret);
     save();
   };
 
@@ -113,6 +125,48 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
     if (shift === "caps" || shift === "shift") shift = "off";
   };
 
+  /** 見た目の行で上・下へ。キャレットの位置から 1 行ぶん上下の点に一番近い文字の位置を探す */
+  const verticalMove = (dir: "up" | "down") => {
+    const caretEl = editorEl.querySelector(".ph-caret") as HTMLElement | null;
+    if (!caretEl) return;
+    const r = caretEl.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(editorEl).lineHeight) || r.height || 20;
+    const x = r.left + 1;
+    const y = dir === "up" ? r.top - lh / 2 : r.bottom + lh / 2;
+    const er = editorEl.getBoundingClientRect();
+    if (y < er.top) return void (caret = 0);
+    if (y > er.bottom) return void (caret = text.length);
+    const hit = pointToOffset(x, y);
+    if (hit !== null) caret = hit;
+  };
+  /** 画面上の点 → 本文の何文字目か（打ちかけ・キャレットの span は除いて数える） */
+  const pointToOffset = (x: number, y: number): number | null => {
+    const doc = document as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    };
+    let node: Node | null = null;
+    let off = 0;
+    const pos = doc.caretPositionFromPoint?.(x, y);
+    if (pos) {
+      node = pos.offsetNode;
+      off = pos.offset;
+    } else {
+      const range = doc.caretRangeFromPoint?.(x, y);
+      if (range) {
+        node = range.startContainer;
+        off = range.startOffset;
+      }
+    }
+    if (!node) return null;
+    const span = (node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element))?.closest("[data-part]");
+    if (!span) return null;
+    const part = span.getAttribute("data-part");
+    if (part === "before") return Math.min(off, caret);
+    if (part === "after") return caret + off;
+    return null;
+  };
+
   const onEvent = (e: PadEvent) => {
     notice = "";
     const isTap = e.t === "rstick" && e.dir === "down";
@@ -135,8 +189,9 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
           if (composing.length > 0) {
             composing.pop();
             recompute();
-          } else {
-            text = text.slice(0, -1);
+          } else if (caret > 0) {
+            text = text.slice(0, caret - 1) + text.slice(caret);
+            caret--;
             save();
           }
         } else if (e.dir === "right" || e.dir === "up") {
@@ -147,14 +202,12 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
           const now = performance.now();
           const quick = now - lastTapAt <= MULTI_TAP_MS;
           lastTapAt = now;
-          if (quick && tapStage === 1 && text.endsWith(" ")) {
-            text = text.slice(0, -1) + ".";
+          if (quick && tapStage === 1 && text[caret - 1] === " ") {
+            replaceBefore(".");
             tapStage = 2;
-            save();
-          } else if (quick && tapStage === 2 && text.endsWith(".")) {
-            text = text.slice(0, -1) + ",";
+          } else if (quick && tapStage === 2 && text[caret - 1] === ".") {
+            replaceBefore(",");
             tapStage = 0;
-            save();
           } else {
             if (!commitWord()) {
               tapStage = 0;
@@ -167,9 +220,23 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
         }
         break;
       case "lstick":
-        if (cands.length > 0 && (e.dir === "down" || e.dir === "up")) {
-          sel = (sel + (e.dir === "down" ? 1 : cands.length - 1)) % cands.length;
+        if (composing.length > 0) {
+          // 打ちかけがあるとき: ↓ ↑ で候補を送る・戻す（← → は何もしない。英語は 1 語が 1 文節）
+          if (!e.repeat && cands.length > 0 && (e.dir === "down" || e.dir === "up")) {
+            sel = (sel + (e.dir === "down" ? 1 : cands.length - 1)) % cands.length;
+          }
+        } else if (e.dir === "left") {
+          caret = Math.max(0, caret - 1);
+        } else if (e.dir === "right") {
+          caret = Math.min(text.length, caret + 1);
+        } else {
+          verticalMove(e.dir);
         }
+        break;
+      case "l3":
+        // 打ちかけがあれば空白を付けずに確定、無ければ改行（日本語版のゲームパッドの L3 と同じ）
+        if (composing.length > 0) commitWord();
+        else insert("\n");
         break;
       case "rtTap":
         composing.push(SCHWA);
@@ -208,9 +275,10 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       .map((p) => `<span class="ph-p${p.vowel ? " ph-v" : ""}${p.voiced ? " ph-voiced" : ""}">${esc(p.label)}</span>`)
       .join("");
     editorEl.innerHTML =
-      `<span class="ph-text">${esc(text)}</span>` +
+      `<span class="ph-text" data-part="before">${esc(text.slice(0, caret))}</span>` +
       (composing.length ? `<span class="seg-yomi ph-comp" data-ph="comp">${comp}</span>` : "") +
-      `<span class="ph-caret" aria-hidden="true"></span>`;
+      `<span class="ph-caret" aria-hidden="true"></span>` +
+      `<span class="ph-text" data-part="after">${esc(text.slice(caret))}</span>`;
     wrapEl.querySelector(".candidates")?.remove();
     if (composing.length) {
       const pop = document.createElement("div");
@@ -234,9 +302,9 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
         }
       }
       wrapEl.appendChild(pop);
-      const comp = editorEl.querySelector('[data-ph="comp"]') as HTMLElement;
+      const compEl = editorEl.querySelector('[data-ph="comp"]') as HTMLElement;
       const wr = wrapEl.getBoundingClientRect();
-      const cr = comp.getBoundingClientRect();
+      const cr = compEl.getBoundingClientRect();
       pop.style.left = `${Math.max(0, Math.min(cr.left - wr.left, wr.width - pop.offsetWidth))}px`;
       pop.style.top = `${cr.bottom - wr.top + 4}px`;
     }
@@ -247,22 +315,82 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
     renderGuide();
   }
 
+  /**
+   * 案内図（日本語版のゲームパッドの図にならう）: 左 = LT・LB と十字キー、中央 = いま押すと入る音、
+   * 右 = RB・RT とフェイスボタン、右端 = 左右のスティック。押しているボタンは光る。
+   */
   function renderGuide() {
-    const { dir, lb, rt, faces } = padState;
+    const { dir, lb, rt, lt, faces, lDir = "none", rDir = "none", l3 = false, start = false } = padState;
     const p = preview(dir, lb, rt);
-    const cell = (f: FaceName) => {
+    const on = (b: boolean) => (b ? " ph-gp-on" : "");
+    const labelOf = (f: FaceName) => {
       const r = p[f];
-      const main = !r ? "" : r.kind === "char" ? r.ch : r.phoneme.label;
-      const ex = r && r.kind === "phoneme" ? r.phoneme.example : "";
-      return `<div class="ph-btn ph-btn-${f}${faces.has(f) ? " ph-on" : ""}${r ? "" : " ph-empty"}">
-        <span class="ph-btn-name">${f}</span><span class="ph-btn-main">${esc(main)}</span><span class="ph-btn-ex">${esc(ex)}</span></div>`;
+      if (!r) return { main: "", ex: "" };
+      return r.kind === "char" ? { main: r.ch, ex: "" } : { main: r.phoneme.label, ex: r.phoneme.example };
     };
-    const held = [rt ? "RT（母音）" : "", lb ? "LB" : "", dir !== "none" ? ({ left: "←", up: "↑", right: "→", down: "↓" } as Record<Dir, string>)[dir] : ""]
-      .filter(Boolean)
-      .join(" + ");
+    // 十字キーの各方向の行の名前
+    const dpadLabel = (d: Dir): string => {
+      if (rt) return ({ none: "短", left: "他", up: "r", right: "長", down: "ure" } as Record<Dir, string>)[d];
+      if (d === "none") return "数字";
+      return CONSONANTS[lb ? "lb" : "plain"][d]?.X?.label ?? "";
+    };
+    const dp = (d: Dir) => `<div class="ph-gp-dpad${d === "none" ? " ph-gp-mid" : ""}${on(dir === d && d !== "none")}">${esc(dpadLabel(d))}</div>`;
+    const face = (f: FaceName) => {
+      const { main, ex } = labelOf(f);
+      return `<div class="ph-gp-face${on(faces.has(f))}${main ? "" : " ph-gp-empty"}"><b>${esc(main)}</b><small>${esc(ex)}</small></div>`;
+    };
+    const shoulder = (name: string, label: string, pressed: boolean, cls = "") =>
+      `<div class="ph-gp-sh${on(pressed)}${cls}"><b>${esc(label)}</b><small>${name}</small></div>`;
+    const rb = labelOf("RB");
+    const shiftLabel = { off: "Shift", shift: "⇧", caps: "⇧⇧", capsLock: "⇪" }[shift];
+    // 中央: 押しているボタンの音（押していなければ、行の名前だけ）
+    const pressedFace = FACE_ORDER.find((f) => faces.has(f));
+    const big = pressedFace ? labelOf(pressedFace) : { main: "", ex: "" };
+    const composingNow = composing.length > 0;
+    const ls = composingNow
+      ? { up: "前", down: "次", left: "", right: "" }
+      : { up: "↑", down: "↓", left: "←", right: "→" };
+    const stick = (title: string, d: Dir, labels: Record<"up" | "down" | "left" | "right", string>, center: string, centerOn: boolean) => `
+      <div class="ph-gp-stick"><span class="ph-gp-cap">${title}</span>
+        <div class="ph-gp-grid">
+          <i></i><div class="ph-gp-s${on(d === "up")}">${esc(labels.up)}</div><i></i>
+          <div class="ph-gp-s${on(d === "left")}">${esc(labels.left)}</div><div class="ph-gp-s ph-gp-mid${on(centerOn)}">${esc(center)}</div><div class="ph-gp-s${on(d === "right")}">${esc(labels.right)}</div>
+          <i></i><div class="ph-gp-s${on(d === "down")}">${esc(labels.down)}</div><i></i>
+        </div></div>`;
     guideEl.innerHTML = `
-      <p class="ph-row"><b>${esc(rowName(dir, lb, rt))}</b> <span class="ph-held">${esc(held || "何も押さえていない")}</span></p>
-      <div class="ph-face">${FACE_ORDER.map(cell).join("")}</div>`;
+      <div class="ph-gp-fig">
+        <div class="ph-gp-col">
+          <div class="ph-gp-shs">${shoulder("LT", shiftLabel, lt)}${shoulder("LB", rt ? "" : "有声", lb, rt ? " ph-gp-empty" : "")}</div>
+          <div class="ph-gp-grid">
+            <i></i>${dp("up")}<i></i>
+            ${dp("left")}${dp("none")}${dp("right")}
+            <i></i>${dp("down")}<i></i>
+          </div>
+        </div>
+        <div class="ph-gp-preview">
+          <span class="ph-gp-row">${esc(rowName(dir, lb, rt))}</span>
+          <span class="ph-gp-big${pressedFace ? " ph-gp-lit" : ""}">${esc(big.main || "　")}</span>
+          <span class="ph-gp-ex">${esc(big.ex)}</span>
+          <span class="ph-gp-badge${rt ? " ph-gp-show" : ""}">母音</span>
+        </div>
+        <div class="ph-gp-col">
+          <div class="ph-gp-shs">${shoulder("RB", rb.main, faces.has("RB"))}${shoulder("RT", "母音/ə", rt)}</div>
+          <div class="ph-gp-grid">
+            <i></i>${face("Y")}<i></i>
+            ${face("X")}<div class="ph-gp-face ph-gp-mid"></div>${face("B")}
+            <i></i>${face("A")}<i></i>
+          </div>
+        </div>
+        <div class="ph-gp-sticks">
+          ${stick("右スティック", rDir, { up: "'", down: "␣.,", left: "BS", right: "/" }, "", false)}
+          ${stick("左スティック", lDir, ls, composingNow ? "確定" : "改行", l3)}
+        </div>
+      </div>
+      <p class="ph-gp-guide">
+        <span>RT 単押し = ə</span><span>LT = Shift / Caps（長押し CAPS）</span>
+        <span>L3 押し込み = ${composingNow ? "空白なしで確定" : "改行"}</span><span${start ? ' class="ph-gp-on-text"' : ""}>Start = 打ちかけを取り消す</span>
+        <span>押さえ方：${esc([rt ? "RT" : "", lb ? "LB" : "", ARROW[dir]].filter(Boolean).join(" + ") || "なし")}</span>
+      </p>`;
   }
 
   $("copy").addEventListener("click", () => {
@@ -288,15 +416,17 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
     clearArmed = null;
     clearEl.textContent = "本文を消す";
     text = "";
+    caret = 0;
     save();
     render();
   });
 
   render();
-  const pad = startPad({ onEvent, onState, getGamepads: opts.getGamepads });
+  const pad = startPad({ onEvent, onState, getGamepads: opts.getGamepads, repeatLStick: () => composing.length === 0 });
 
   return {
     text: () => text,
+    caret: () => caret,
     composing: () => composing.map((p) => p.id),
     candidates: () => ({ list: [...cands], selected: sel }),
     stop: () => pad.stop(),

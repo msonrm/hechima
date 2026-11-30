@@ -7,7 +7,9 @@ import { FACE, FACE_ORDER, type Dir, type FaceName } from "./layout";
 export type PadEvent =
   | { t: "face"; face: FaceName; dir: Dir; lb: boolean; rt: boolean }
   | { t: "rstick"; dir: Exclude<Dir, "none"> }
-  | { t: "lstick"; dir: Exclude<Dir, "none"> }
+  | { t: "lstick"; dir: Exclude<Dir, "none">; repeat: boolean }
+  /** 左スティックの押し込み（打ちかけがあれば空白なしで確定、なければ改行） */
+  | { t: "l3" }
   | { t: "lt"; kind: "tap" | "long" }
   | { t: "start" }
   /** RT を押して、母音のボタンを押さずに離した（ə を 1 つ入れる。押していた時間は見ない） */
@@ -24,12 +26,18 @@ export interface PadState {
   lt: boolean;
   /** 押されている右手のボタン */
   faces: Set<FaceName>;
+  /** 案内図のハイライト用: スティックの向き・押し込み・Start */
+  lDir?: Dir;
+  rDir?: Dir;
+  l3?: boolean;
+  start?: boolean;
 }
 
 const LB = 4;
 const LT = 6;
 const RT = 7;
 const START = 9;
+const L3 = 10;
 const D_UP = 12;
 const D_DOWN = 13;
 const D_LEFT = 14;
@@ -39,6 +47,9 @@ const LT_LONG_MS = 500;
 /** スティックを倒したとみなす量と、戻したとみなす量 */
 const STICK_ON = 0.6;
 const STICK_OFF = 0.3;
+/** 左スティックのキーリピート（打ちかけが無いときのカーソル移動だけ）。日本語版のゲームパッドと同じ値 */
+const LS_REPEAT_DELAY_MS = 400;
+const LS_REPEAT_INTERVAL_MS = 85;
 
 function pressed(gp: Gamepad, i: number): boolean {
   const b = gp.buttons[i];
@@ -70,6 +81,8 @@ export function startPad(opts: {
   onState: (s: PadState) => void;
   /** テスト用: navigator.getGamepads の差し替え */
   getGamepads?: () => (Gamepad | null)[];
+  /** 左スティックを倒しっぱなしにしたとき繰り返すか（打ちかけが無いときだけ true を返す） */
+  repeatLStick?: () => boolean;
 }): PadController {
   const getPads = opts.getGamepads ?? (() => (navigator.getGamepads ? Array.from(navigator.getGamepads()) : []));
   let raf = 0;
@@ -83,6 +96,8 @@ export function startPad(opts: {
   let ltLongFired = false;
   let rDir: Dir = "none";
   let lDir: Dir = "none";
+  let lRepeatAt = 0;
+  let prevL3 = false;
   let lastStateKey = "";
 
   const tick = () => {
@@ -144,14 +159,24 @@ export function startPad(opts: {
     if (r !== "none" && r !== rDir) opts.onEvent({ t: "rstick", dir: r });
     rDir = r;
     const l = stickDir(gp.axes[0] ?? 0, gp.axes[1] ?? 0, lDir !== "none");
-    if (l !== "none" && l !== lDir) opts.onEvent({ t: "lstick", dir: l });
+    if (l !== "none" && l !== lDir) {
+      opts.onEvent({ t: "lstick", dir: l, repeat: false });
+      lRepeatAt = now + LS_REPEAT_DELAY_MS;
+    } else if (l !== "none" && now >= lRepeatAt && (opts.repeatLStick?.() ?? false)) {
+      opts.onEvent({ t: "lstick", dir: l, repeat: true });
+      lRepeatAt = now + LS_REPEAT_INTERVAL_MS;
+    }
     lDir = l;
 
-    emitState({ connected: true, name: gp.id, dir, lb, rt, lt, faces });
+    const l3 = pressed(gp, L3);
+    if (l3 && !prevL3) opts.onEvent({ t: "l3" });
+    prevL3 = l3;
+
+    emitState({ connected: true, name: gp.id, dir, lb, rt, lt, faces, lDir: l, rDir: r, l3, start });
   };
 
   function emitState(s: PadState) {
-    const key = `${s.connected}|${s.blocked}|${s.name}|${s.dir}|${s.lb}|${s.rt}|${s.lt}|${[...s.faces].join()}`;
+    const key = `${s.connected}|${s.blocked}|${s.name}|${s.dir}|${s.lb}|${s.rt}|${s.lt}|${[...s.faces].join()}|${s.lDir}|${s.rDir}|${s.l3}|${s.start}`;
     if (key === lastStateKey) return;
     lastStateKey = key;
     opts.onState(s);
