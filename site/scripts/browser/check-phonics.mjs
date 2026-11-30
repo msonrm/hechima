@@ -12,6 +12,8 @@
 //   6. 十字キーなし + RB = 「1」、LB + A = 「0」
 //   7. 母音 + r（RT o + r）でも or の候補（for）が出る（far の次）
 //   8. RT を単独で押して離すと ə が入る（about）。母音ボタンを押した RT は ə を足さない
+//   9. 打ちかけが無いとき: L3 で改行、左スティック← → でカーソル移動（倒しっぱなしで繰り返す）、↑ で上の行、
+//      カーソルの位置に入る。打ちかけがあれば L3 で空白なしで確定
 import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -62,7 +64,7 @@ await page.addInitScript(() => {
 await page.goto(`${base}/phonics/?cb=${Date.now()}`);
 await page.waitForFunction(() => window.__phonics, null, { timeout: 15000 });
 
-const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, START: 9, up: 12, down: 13, left: 14, right: 15 };
+const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, START: 9, L3: 10, up: 12, down: 13, left: 14, right: 15 };
 const frames = (n = 2) => page.evaluate((n) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
 const set = (idx, on) => page.evaluate(([i, on]) => { window.__pad.buttons[i] = { pressed: on, touched: on, value: on ? 1 : 0 }; }, [idx, on]);
 const axis = (i, v) => page.evaluate(([i, v]) => { window.__pad.axes[i] = v; }, [i, v]);
@@ -86,7 +88,8 @@ async function stick(side, dir) {
   await axis(v[0], 0);
   await frames();
 }
-const state = () => page.evaluate(() => ({ text: window.__phonics.text(), comp: window.__phonics.composing(), ...window.__phonics.candidates() }));
+const state = () => page.evaluate(() => ({ text: window.__phonics.text(), caret: window.__phonics.caret(), comp: window.__phonics.composing(), ...window.__phonics.candidates() }));
+const tapBtn = async (idx) => { await set(idx, true); await frames(); await set(idx, false); await frames(); };
 
 // 0. 本文を空にして始める（localStorage に残っていることがある）
 await page.click('[data-ph="clear"]');
@@ -179,10 +182,43 @@ await chord("Y", "RT"); // 母音を押した RT は ə を足さない（sit �
 s = await state();
 check("母音ボタンを押した RT は ə を足さない", s.comp.length === 5 && s.comp[4] === "IH", JSON.stringify(s.comp));
 
-// 案内図: RT を押さえると母音の行になる
+// 9. カーソル移動と L3（打ちかけが無いとき）
+await tapBtn(BTN.START); // 打ちかけを取り消す
+await tapBtn(BTN.L3);
+s = await state();
+check("打ちかけが無ければ L3 で改行", s.text.endsWith("\n") && s.caret === s.text.length, JSON.stringify(s.text.slice(-6)));
+const len = s.text.length;
+await stick("L", "left");
+s = await state();
+check("左スティック← でカーソルが 1 文字戻る", s.caret === len - 1, `${s.caret} / ${len}`);
+await chord("RB"); // 1（カーソルの位置に入る）
+s = await state();
+check("カーソルの位置に入る", s.text.endsWith("1\n") && s.caret === len, JSON.stringify(s.text.slice(-6)));
+await chord("Y", "left"); // t
+await chord("A", "RT", "right"); // u_e
+await tapBtn(BTN.L3);
+s = await state();
+check("打ちかけがあれば L3 で空白なしで確定", s.text.endsWith("1to\n") && s.comp.length === 0, JSON.stringify(s.text.slice(-6)));
+await stick("L", "right");
+s = await state();
+check("左スティック→ で 1 文字進む", s.caret === s.text.length, `${s.caret} / ${s.text.length}`);
+// 倒しっぱなしで繰り返す（0.4 秒後から 85ms ごと）
+await axis(0, -1);
+await page.waitForTimeout(800);
+await axis(0, 0);
+await frames();
+s = await state();
+check("左スティック← を倒しっぱなしで繰り返す", s.caret <= s.text.length - 3, `${s.caret} / ${s.text.length}`);
+await stick("L", "up"); // 上の行へ（1 行目なら先頭へ）
+s = await state();
+check("左スティック↑ で上の行へ", s.caret < s.text.length - 3, `${s.caret}`);
+
+// 案内図: RT を押さえると母音の行になる・十字キーに行の名前
 await set(BTN.RT, true); await frames();
-check("案内図が短母音の行", (await page.locator(".ph-row b").textContent()) === "短母音");
+check("案内図が短母音の行", (await page.locator(".ph-gp-row").textContent()) === "短母音");
+check("RT を押すと母音のバッジ", await page.locator(".ph-gp-badge.ph-gp-show").count() === 1);
 await set(BTN.RT, false); await frames();
+check("十字キーに行の名前（← = p）", (await page.locator(".ph-gp-dpad").nth(1).textContent()) === "p");
 
 await browser.close();
 console.log(failed ? `${failed} 件 FAIL` : "すべて ok");
