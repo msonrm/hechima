@@ -9,10 +9,14 @@ export type PadEvent =
   | { t: "rstick"; dir: Exclude<Dir, "none"> }
   | { t: "lstick"; dir: Exclude<Dir, "none"> }
   | { t: "lt"; kind: "tap" | "long" }
-  | { t: "start" };
+  | { t: "start" }
+  /** RT を押して、母音のボタンを押さずに離した（ə を 1 つ入れる。押していた時間は見ない） */
+  | { t: "rtTap" };
 
 export interface PadState {
   connected: boolean;
+  /** ブラウザがゲームパッドの読み取りを許していない（埋め込み表示の Permissions Policy など） */
+  blocked?: boolean;
   name: string | null;
   dir: Dir;
   lb: boolean;
@@ -72,6 +76,9 @@ export function startPad(opts: {
   let stopped = false;
   const prevFace = new Set<FaceName>();
   let prevStart = false;
+  let prevRt = false;
+  /** RT を押している間に右手のボタンを押したか */
+  let rtUsed = false;
   let ltDownAt: number | null = null;
   let ltLongFired = false;
   let rDir: Dir = "none";
@@ -81,7 +88,15 @@ export function startPad(opts: {
   const tick = () => {
     if (stopped) return;
     raf = requestAnimationFrame(tick);
-    const gp = getPads().find((p): p is Gamepad => !!p && p.connected !== false) ?? null;
+    let pads: (Gamepad | null)[];
+    try {
+      pads = getPads();
+    } catch {
+      // Permissions Policy で gamepad が許されていない枠の中では getGamepads() が SecurityError を投げる
+      emitState({ connected: false, blocked: true, name: null, dir: "none", lb: false, rt: false, lt: false, faces: new Set() });
+      return;
+    }
+    const gp = pads.find((p): p is Gamepad => !!p && p.connected !== false) ?? null;
     if (!gp) {
       emitState({ connected: false, name: null, dir: "none", lb: false, rt: false, lt: false, faces: new Set() });
       return;
@@ -95,8 +110,15 @@ export function startPad(opts: {
 
     // 右手のボタン: 押した瞬間に、そのとき押さえているものと組み合わせて 1 つ出す
     for (const f of FACE_ORDER) {
-      if (faces.has(f) && !prevFace.has(f)) opts.onEvent({ t: "face", face: f, dir, lb, rt });
+      if (faces.has(f) && !prevFace.has(f)) {
+        if (rt) rtUsed = true;
+        opts.onEvent({ t: "face", face: f, dir, lb, rt });
+      }
     }
+    // RT の単押し: 押してから離すまでに右手のボタンを押していなければ ə
+    if (rt && !prevRt) rtUsed = false;
+    if (!rt && prevRt && !rtUsed) opts.onEvent({ t: "rtTap" });
+    prevRt = rt;
     prevFace.clear();
     for (const f of faces) prevFace.add(f);
 
@@ -129,7 +151,7 @@ export function startPad(opts: {
   };
 
   function emitState(s: PadState) {
-    const key = `${s.connected}|${s.name}|${s.dir}|${s.lb}|${s.rt}|${s.lt}|${[...s.faces].join()}`;
+    const key = `${s.connected}|${s.blocked}|${s.name}|${s.dir}|${s.lb}|${s.rt}|${s.lt}|${[...s.faces].join()}`;
     if (key === lastStateKey) return;
     lastStateKey = key;
     opts.onState(s);

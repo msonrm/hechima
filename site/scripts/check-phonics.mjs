@@ -18,7 +18,7 @@ const load = async (rel) => {
   }).outputText;
   return import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
 };
-const { resolve } = await load("../src/phonics/layout.ts");
+const { resolve, SCHWA } = await load("../src/phonics/layout.ts");
 const { keyOf, candidates, applyShift } = await load("../src/phonics/engine.ts");
 const dict = JSON.parse(readFileSync(fileURLToPath(new URL("../public/phonics/dict.json", import.meta.url)), "utf8"));
 
@@ -50,6 +50,8 @@ eq("RT+→ = 長母音", ["RB", "X", "Y", "B", "A"].map((f) => ph("right", false
 eq("RT+↑ = r のついた母音", ["RB", "X", "Y", "B", "A"].map((f) => ph("up", false, true, f)), ["AAR", "EHR", "IHR", "AOR", "ER"]);
 eq("RT+← = その他", ["RB", "X", "Y", "B", "A"].map((f) => ph("left", false, true, f)), ["AO", "AH", "OY", "UH", "AW"]);
 eq("RT+↓ の A = tour", ph("down", false, true, "A"), "UHR");
+eq("RT の単押しの ə は RT+←+X と同じ音素", SCHWA.id, ph("left", false, true, "X"));
+eq("ə と cup の u は同じ音素（照合も同じ）", ph("left", false, true, "X"), ph("none", false, true, "A"));
 eq("RT のときは LB を見ない", ph("none", true, true, "RB"), "AE");
 
 // --- 2. 母音 + r ---

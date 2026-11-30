@@ -51,6 +51,9 @@ export const VOWELS: Partial<Record<Dir, Row>> = {
   down: { A: v("UHR", "ure", "tour") },
 };
 
+/** RT の単押しで入る ə。RT + ← + X と同じ音素（AH。cup の短い u とも同じで、照合も同じ候補を引く） */
+export const SCHWA: Phoneme = VOWELS.left!.X!;
+
 /** 十字キーなし = 数字。[LB] → 列 */
 export const DIGITS: Record<"plain" | "lb", Record<FaceName, string>> = {
   plain: { RB: "1", X: "2", Y: "3", B: "4", A: "5" },

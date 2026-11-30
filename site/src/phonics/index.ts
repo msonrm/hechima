@@ -5,7 +5,7 @@
 // カーソル移動・範囲選択・物理キーボードは扱わない）。
 
 import { applyShift, candidates, loadDict, type PhonicsDict, type ShiftState } from "./engine";
-import { FACE_ORDER, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
+import { FACE_ORDER, SCHWA, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
 import { startPad, type PadEvent, type PadState } from "./pad";
 
 /** 右スティック↓ の 2 回目・3 回目を受け付ける間隔（GiME と同じ 400ms） */
@@ -171,6 +171,10 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
           sel = (sel + (e.dir === "down" ? 1 : cands.length - 1)) % cands.length;
         }
         break;
+      case "rtTap":
+        composing.push(SCHWA);
+        recompute();
+        break;
       case "start":
         composing = [];
         cands = [];
@@ -186,7 +190,10 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
 
   const onState = (s: PadState) => {
     padState = s;
-    if (dict) {
+    if (s.blocked) {
+      statusEl.textContent =
+        "この表示では、ブラウザがゲームパッドの読み取りを許していません（埋め込み表示の制限）。ページを単独で開くと動きます。";
+    } else if (dict) {
       statusEl.textContent = s.connected
         ? `つながっています: ${s.name ?? "ゲームパッド"}`
         : "ゲームパッドのボタンを一度押すと、つながります。";
@@ -264,12 +271,25 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       () => ((statusEl.textContent = "コピーできませんでした"), undefined),
     );
   });
-  $("clear").addEventListener("click", () => {
-    if (!text || confirm("本文を消しますか？")) {
-      text = "";
-      save();
-      render();
+  // 確認はページの中で: 1 回目で「もう一度押すと消えます」に変わり、3 秒のうちにもう一度押すと消える
+  // （confirm() は埋め込み表示では出ないことがある）
+  const clearEl = $<HTMLButtonElement>("clear");
+  let clearArmed: ReturnType<typeof setTimeout> | null = null;
+  clearEl.addEventListener("click", () => {
+    if (text && !clearArmed) {
+      clearEl.textContent = "もう一度押すと消えます";
+      clearArmed = setTimeout(() => {
+        clearArmed = null;
+        clearEl.textContent = "本文を消す";
+      }, 3000);
+      return;
     }
+    if (clearArmed) clearTimeout(clearArmed);
+    clearArmed = null;
+    clearEl.textContent = "本文を消す";
+    text = "";
+    save();
+    render();
   });
 
   render();
