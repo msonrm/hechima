@@ -79,22 +79,22 @@ eq("a + r でも air の候補（parent）", candidates(dict, ["P", "AE", "R", "
 eq("a + r の発音どおりの語が先（carry）", top(["K", "AE", "R", "IY"]), "carry");
 // 言い分けないことが多い音（発音どおりの候補の後ろに並ぶ）
 eq("u + r で er（her）", top(["HH", "AH", "R"]), "her");
-eq("o_e + r で or（more）", top(["M", "OW", "R"]), "more");
-eq("a_e + r で air（there）", candidates(dict, ["DH", "EY", "R"]).includes("there"), true);
-eq("ee + r で ear（year）", top(["Y", "IY", "R"]), "year");
-eq("u_e + r で ure（sure）", top(["SH", "UW", "R"]), "sure");
+eq("ō + r で or（more）", top(["M", "OW", "R"]), "more");
+eq("ā + r で air（there）", candidates(dict, ["DH", "EY", "R"]).includes("there"), true);
+eq("ē + r で ear（year）", top(["Y", "IY", "R"]), "year");
+eq("ū + r で ure（sure）", top(["SH", "UW", "R"]), "sure");
 eq("ure ↔ or（sure = sh or）", candidates(dict, ["SH", "AOR"]).includes("sure"), true);
 eq("cot–caught: talk を o で", top(["T", "AA", "K"]), "talk");
 eq("cot–caught: hot を aw で", candidates(dict, ["HH", "AO", "T"]).includes("hot"), true);
 eq("cot–caught: k o t で cot も caught も出る（CMUdict は caught の主発音も o）", ["cot", "caught"].every((w) => candidates(dict, ["K", "AA", "T"]).includes(w)), true);
 eq("読み替えは発音どおりの後ろ（car を ar で → car が先、core は後ろにも出ない）", top(["K", "AAR"]), "car");
-// u_e（長い u）は oo と yoo の両方で、同列に当たる（ありふれた語が先）
+// ū（長い u）は oo と yoo の両方で、同列に当たる（ありふれた語が先）
 eq("using を y なしで", top(["UW", "Z", "IH", "NG"]), "using");
 eq("using を y つきで", top(["Y", "UW", "Z", "IH", "NG"]), "using");
 eq("cute を y なしで", candidates(dict, ["K", "UW", "T"]).slice(0, 2), ["cute", "coot"]);
-eq("you を u_e だけで", top(["UW"]), "you");
+eq("you を ū だけで", top(["UW"]), "you");
 eq("moon は oo のまま", top(["M", "UW", "N"]), "moon");
-eq("y + u_e と u_e は同じキー", keyOf(["Y", "UW", "S"]), keyOf(["UW", "S"]));
+eq("y + ū と ū は同じキー", keyOf(["Y", "UW", "S"]), keyOf(["UW", "S"]));
 // 候補が無いときの逃げ道: 短母音を ə とみなして引き直す
 eq("definitely を弱い母音 i で", top(["D", "EH", "F", "IH", "N", "IH", "T", "L", "IY"]), "definitely");
 eq("seven を e e で", top(["S", "EH", "V", "EH", "N"]), "seven");
@@ -113,9 +113,9 @@ eq("ありふれた語が先（i n f er → information が先頭）", sw(["IH",
 eq("残りの音が付く", suggestions(dict, ["D", "EH", "F"]).find((s) => s.word === "definite").rest, ["AH", "N", "AH", "T"]);
 eq("打ち終わりの母音 + 続けて打つ r（s t o → start）", sw(["S", "T", "AA"]).includes("start"), true);
 eq("start の残りの音は r t", suggestions(dict, ["S", "T", "AA"]).find((s) => s.word === "start").rest, ["R", "T"]);
-eq("打ち終わりの y + 続けて打つ u_e（k u m y → community）", sw(["K", "AH", "M", "Y"]).includes("community"), true);
-// 弱い母音（i・ee・e・ə）の揺れ: 発音どおりに一致した語が先、枠が余ったらゆるい一致で埋める
-eq("responsibly は r i s…、responsibility は r ee s… でも出る", sw(["R", "IH", "S", "P", "AA", "N", "S", "AH"]).includes("responsibility"), true);
+eq("打ち終わりの y + 続けて打つ ū（k u m y → community）", sw(["K", "AH", "M", "Y"]).includes("community"), true);
+// 弱い母音（i・ē・e・ə）の揺れ: 発音どおりに一致した語が先、枠が余ったらゆるい一致で埋める
+eq("responsibly は r i s…、responsibility は r ē s… でも出る", sw(["R", "IH", "S", "P", "AA", "N", "S", "AH"]).includes("responsibility"), true);
 eq("発音どおりに一致した語が先（r i s p o n s → responses が先頭）", sw(["R", "IH", "S", "P", "AA", "N", "S"])[0], "responses");
 eq("ゆるい一致は発音どおりの後ろ（responsibly が responsibility より先）", (() => { const s = sw(["R", "IH", "S", "P", "AA", "N", "S", "AH"]); return s.indexOf("responsibly") < s.indexOf("responsibility"); })(), true);
 

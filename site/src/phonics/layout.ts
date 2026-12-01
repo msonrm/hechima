@@ -45,7 +45,7 @@ export const CONSONANTS: Record<"plain" | "lb", Partial<Record<Dir, Row>>> = {
 /** 母音モード（RT を押している間）: [十字キー] → 行。列は RB=a, X=e, Y=i, B=o, A=u */
 export const VOWELS: Partial<Record<Dir, Row>> = {
   none: { RB: v("AE", "a", "cat"), X: v("EH", "e", "bed"), Y: v("IH", "i", "sit"), B: v("AA", "o", "hot"), A: v("AH", "u", "cup") },
-  right: { RB: v("EY", "a_e", "name"), X: v("IY", "ee", "see"), Y: v("AY", "i_e", "bite"), B: v("OW", "o_e", "go"), A: v("UW", "u_e", "moon") },
+  right: { RB: v("EY", "ā", "name"), X: v("IY", "ē", "see"), Y: v("AY", "ī", "bite"), B: v("OW", "ō", "go"), A: v("UW", "ū", "moon") },
   up: { RB: v("AAR", "ar", "car"), X: v("EHR", "air", "hair"), Y: v("IHR", "ear", "ear"), B: v("AOR", "or", "for"), A: v("ER", "er", "her") },
   left: { RB: v("AO", "aw", "saw"), X: v("AH", "ə", "about"), Y: v("OY", "oi", "boy"), B: v("UH", "oo", "book"), A: v("AW", "ou", "out") },
   down: { A: v("UHR", "ure", "tour") },

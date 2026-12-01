@@ -4,8 +4,8 @@
 //     base: 既定 http://localhost:4789（`cd site && npm run build && npx vite preview --port 4789`）
 //
 // navigator.getGamepads を偽のパッドに差し替え、「押さえたまま押す」を 1 フレームずつ進めて打つ:
-//   1. knife を音で打つ（n + RT i_e + f）→ 候補の先頭が knife、右スティック↓ で「knife 」
-//   2. I（RT i_e）→ 左スティック↓ で eye を選んで確定
+//   1. knife を音で打つ（n + RT ī + f）→ 候補の先頭が knife、右スティック↓ で「knife 」
+//   2. I（RT ī）→ 左スティック↓ で eye を選んで確定
 //   3. 右スティック↓ をすばやくもう 1 回 → 空白がピリオドに変わる
 //   4. LT 単押し（Shift）+ phone → 「Phone」、Shift は 1 語で解ける
 //   5. 右スティック← で打ちかけの音が 1 つ消える / 打ちかけが無ければ 1 文字消える
@@ -99,7 +99,7 @@ await page.click('[data-ph="clear"]'); // 本文が残っていれば 2 回目�
 
 // 1. knife
 await chord("Y", "right"); // n
-await chord("Y", "RT", "right"); // i_e
+await chord("Y", "RT", "right"); // ī
 await chord("X", "up"); // f
 let s = await state();
 check("knife の音が 3 つ入る", JSON.stringify(s.comp) === JSON.stringify(["N", "AY", "F"]), JSON.stringify(s.comp));
@@ -134,7 +134,7 @@ check("3 回目はカンマ（窓の中）か空白（窓の外）", s.text === 
 if (s.text === "knife eye,") await stick("R", "down");
 await set(BTN.LT, true); await frames(); await set(BTN.LT, false); await frames();
 await chord("X", "up"); // f
-await chord("B", "RT", "right"); // o_e
+await chord("B", "RT", "right"); // ō
 await chord("Y", "right"); // n
 s = await state();
 check("phone が先頭", s.list[0] === "phone", JSON.stringify(s.list));
@@ -142,7 +142,7 @@ await stick("R", "down");
 s = await state();
 check("Shift で Phone", s.text.endsWith("Phone "), JSON.stringify(s.text));
 await chord("Y", "left"); // t
-await chord("A", "RT", "right"); // u_e
+await chord("A", "RT", "right"); // ū
 await stick("R", "down");
 s = await state();
 check("Shift は 1 語で解ける（to）", s.text.endsWith("Phone to "), JSON.stringify(s.text));
@@ -226,7 +226,7 @@ await chord("RB"); // 1（カーソルの位置に入る）
 s = await state();
 check("カーソルの位置に入る", s.text.endsWith("1\n") && s.caret === len, JSON.stringify(s.text.slice(-6)));
 await chord("Y", "left"); // t
-await chord("A", "RT", "right"); // u_e
+await chord("A", "RT", "right"); // ū
 await tapBtn(BTN.L3);
 s = await state();
 check("打ちかけがあれば L3 で空白なしで確定", s.text.endsWith("1to\n") && s.comp.length === 0, JSON.stringify(s.text.slice(-6)));
