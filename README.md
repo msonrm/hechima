@@ -53,7 +53,7 @@ L.L.L. は生まれ故郷の logical-layout-labo と同じ）: **[https://luffa-
 | [/candlayer/](https://luffa-lang-labo.dev/candlayer/) 候補の二層化 | 候補を「選ぶ層」と「探す層」に分ける。見えるのは 5 件、残りは Tab（表示） |
 | [/composer/](https://luffa-lang-labo.dev/composer/) 経路コンポーザ | スペースキーで変換しない。句点を打つと、その文だけが変換される（表示。仕様 = [docs/composer.md](docs/composer.md)） |
 | [/gamepad/](https://luffa-lang-labo.dev/gamepad/) ゲームパッド日本語入力 | コントローラーで日本語を打つ（入力・キーマップ） |
-| [/phonics/](https://luffa-lang-labo.dev/phonics/) フォニックス入力（英語） | 英語を綴りではなく音で打つ。ゲームパッドの同時押し 1 回で音素を 1 つ入れ、日本語入力と同じ候補ポップアップで綴りを決める（入力・キーマップ・変換。仕様 = [docs/phonics-gamepad.md](docs/phonics-gamepad.md)） |
+| [/phonics/](https://luffa-lang-labo.dev/phonics/) フォニックス入力（英語） | 英語を綴りではなく音で打つ。ゲームパッドの同時押し 1 回で音素を 1 つ入れ、日本語入力と同じ候補ポップアップで綴りを決める。3 音以上打つと前方一致のサジェストも出る（入力・キーマップ・変換。仕様 = [docs/phonics-gamepad.md](docs/phonics-gamepad.md)） |
 | [/remote/](https://luffa-lang-labo.dev/remote/) 別の端末をキーボードにする | タブレットやスマホに出したキーボードで打つと、このページに入って変換される。フリックと、薙刀式・AZIK などの配列図。2 台は同じ Wi-Fi の中で WebRTC で直接つながる（入力。仕様 = [docs/remote.md](docs/remote.md)） |
 | [/replay/](https://luffa-lang-labo.dev/replay/) 入力のリプレイ | 打っていく過程を記録して再生する。キーボード図に押したキーと指が重なる（記録は端末内だけ） |
 | [/obsidian/](https://luffa-lang-labo.dev/obsidian/) Obsidian で使う | ラボの外の話（下記） |
