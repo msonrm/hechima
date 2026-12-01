@@ -2,3 +2,4 @@ node_modules/
 site/dist/
 .wrangler/
 *.log
+__pycache__/

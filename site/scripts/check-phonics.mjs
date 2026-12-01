@@ -74,8 +74,19 @@ eq("there（母音 + r で）", top(["DH", "EH", "R"]), "there");
 eq("about を ə で", top(["AH", "B", "AW", "T"]), "about");
 eq("o + r は far の次に for", candidates(dict, ["F", "AA", "R"]).slice(0, 2), ["far", "for"]);
 eq("or を 1 つで打てば for が先頭", top(["F", "AOR"]), "for");
-eq("cute を y なしで（ゆるい照合は後ろ）", candidates(dict, ["K", "UW", "T"]).slice(0, 2), ["coot", "cute"]);
-eq("cute を y つきで", top(["K", "Y", "UW", "T"]), "cute");
+// u_e（長い u）は oo と yoo の両方で、同列に当たる（ありふれた語が先）
+eq("using を y なしで", top(["UW", "Z", "IH", "NG"]), "using");
+eq("using を y つきで", top(["Y", "UW", "Z", "IH", "NG"]), "using");
+eq("cute を y なしで", candidates(dict, ["K", "UW", "T"]).slice(0, 2), ["cute", "coot"]);
+eq("you を u_e だけで", top(["UW"]), "you");
+eq("moon は oo のまま", top(["M", "UW", "N"]), "moon");
+eq("y + u_e と u_e は同じキー", keyOf(["Y", "UW", "S"]), keyOf(["UW", "S"]));
+// 候補が無いときの逃げ道: 短母音を ə とみなして引き直す
+eq("definitely を弱い母音 i で", top(["D", "EH", "F", "IH", "N", "IH", "T", "L", "IY"]), "definitely");
+eq("seven を e e で", top(["S", "EH", "V", "EH", "N"]), "seven");
+eq("comfortable を綴りにつられて", top(["K", "AH", "M", "F", "ER", "T", "AE", "B", "AH", "L"]), "comfortable");
+eq("発音どおりなら逃げ道は働かない（sit）", candidates(dict, ["S", "IH", "T"])[0], "sit");
+eq("どうやっても無ければ候補なし", candidates(dict, ["NG", "NG", "NG"]), []);
 eq("音が無ければ候補なし", candidates(dict, []), []);
 
 // --- 4. シフト ---

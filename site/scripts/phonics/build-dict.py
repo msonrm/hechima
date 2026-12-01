@@ -14,12 +14,13 @@
   - SCOWL 2020.12.07 の final/（語彙と「ありふれ度」の段階。https://wordlist.aspell.net/）
   - 同じディレクトリの priority.txt（同音語の優先順。手書き）
 
-キーの作り方（engine.ts の normalize() と同じ規則にすること）:
+キーの作り方（engine.ts の keyOf() と同じ規則にすること）:
   - 強勢の数字を落とす
   - 母音の直後の R は、r のついた母音 1 つにまとめる（AA R → AAR など。ER はそのまま）
+  - Y UW は UW にまとめる。u_e（長い u）は oo（moon）と yoo（use）の両方の音で、どちらも同列に当たる。
+    y を付けて打っても、付けずに打っても同じキーになる（using = u_e z i ng、cute = k u_e t）
   - 「reduced」側のキーは、強勢のない母音（数字 0）を AH（ə）に寄せたもの。
-    曖昧母音を ə で打っても当たるようにする。あわせて Y UW を UW に寄せる（cute を k u_e t で打てる）。
-    どちらもゆるい照合で、候補は exact の後ろに並ぶ
+    曖昧母音を ə で打っても当たるようにする。ゆるい照合で、候補は exact の後ろに並ぶ
 
 候補の並び: 優先順の指定 → SCOWL の段階（小さいほどありふれた語。大文字の語は +30）→ 主発音か → 短い順 → 綴り順。
 """
@@ -48,8 +49,8 @@ def key_of(phones, reduce=False):
             continue
         if reduce and base in VOWELS and stress == "0" and base != "ER":
             base = "AH"
-        if reduce and base == "UW" and out and out[-1] == "Y":
-            out[-1] = "UW"  # 長母音の u（ユー）は y をつけずに打っても当たる（cute = k + u_e + t）
+        if base == "UW" and out and out[-1] == "Y":
+            out[-1] = "UW"  # u_e は oo と yoo の両方（y の有無を問わない）
             continue
         out.append(base)
     return " ".join(out)
