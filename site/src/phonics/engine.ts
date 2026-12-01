@@ -8,6 +8,8 @@ export interface PhonicsDict {
   exact: Record<string, string[]>;
   /** ゆるい照合のキー（強勢のない母音を ə に寄せたもの）→ 候補 */
   reduced: Record<string, string[]>;
+  /** SCOWL の段階（小さいほどありふれた語）→ 語の一覧。サジェストで発音の違う語どうしを並べる */
+  levels?: Record<string, string[]>;
 }
 
 /** 母音の直後の R をまとめる母音（build-dict.py の R_MERGE と同じ） */
@@ -90,6 +92,82 @@ export function candidates(dict: PhonicsDict, ids: readonly string[]): string[] 
   if (ids.length === 0) return [];
   const found = lookup(dict, ids);
   return found.length > 0 ? found : schwaFallback(dict, ids);
+}
+
+/** サジェスト（前方一致）を出し始める音素の数と、出す件数 */
+export const SUGGEST_MIN = 3;
+export const SUGGEST_LIMIT = 5;
+/** 1 回のサジェストで見るキーの数の上限（短い前方一致で重くならないように） */
+const SUGGEST_SCAN_MAX = 20000;
+
+export interface Suggestion {
+  word: string;
+  /** まだ打っていない残りの音（辞書のキーの音素 id。表示はフォニックス風の文字に直す） */
+  rest: string[];
+}
+
+interface PrefixIndex {
+  keys: string[];
+  level: Map<string, number>;
+}
+const prefixIndex = new WeakMap<PhonicsDict, PrefixIndex>();
+function indexOf(dict: PhonicsDict): PrefixIndex {
+  let ix = prefixIndex.get(dict);
+  if (!ix) {
+    const level = new Map<string, number>();
+    for (const [lv, words] of Object.entries(dict.levels ?? {})) for (const w of words) level.set(w, Number(lv));
+    ix = { keys: Object.keys(dict.exact).sort(), level };
+    prefixIndex.set(dict, ix);
+  }
+  return ix;
+}
+function lowerBound(a: readonly string[], x: string): number {
+  let lo = 0;
+  let hi = a.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * 打ちかけの音に前方一致する語（サジェスト）。完全一致の候補（exclude）は除く。
+ * 並びはありふれた語が先（SCOWL の段階）→ 残りの音が少ない順 → 短い語。
+ * 打ち終わりの音が、続けて打つ音とまとまる場合も拾う:
+ * - 母音の後に r を打つと r のついた母音になる（s t o → star = s t ar）
+ * - y の後に u_e を打つと u_e になる（k u m y → community = k u m u_e …）
+ */
+export function suggestions(dict: PhonicsDict, ids: readonly string[], exclude: readonly string[] = []): Suggestion[] {
+  if (ids.length < SUGGEST_MIN) return [];
+  const ix = indexOf(dict);
+  const typed = keyOf(ids).split(" ");
+  const head = typed.slice(0, -1);
+  const last = typed[typed.length - 1];
+  // [前方一致させる文字列, 完全一致も含めるか, 残りの音の頭に足す音]
+  const probes: [string, boolean, string[]][] = [[typed.join(" "), false, []]];
+  if (R_MERGE.has(last)) probes.push([[...head, last + "R"].join(" "), true, ["R"]]);
+  if (last === "Y") probes.push([[...head, "UW"].join(" "), true, ["UW"]]);
+  const skip = new Set(exclude.map((w) => w.toLowerCase()));
+  const best = new Map<string, Suggestion>();
+  for (const [p, inclusive, extra] of probes) {
+    let i = lowerBound(ix.keys, inclusive ? p : p + " ");
+    for (let n = 0; i < ix.keys.length && n < SUGGEST_SCAN_MAX; i++, n++) {
+      const k = ix.keys[i];
+      if (!(k.startsWith(p + " ") || (inclusive && k === p))) break;
+      const rest = [...extra, ...k.split(" ").slice(typed.length)];
+      for (const w of dict.exact[k]) {
+        if (skip.has(w.toLowerCase())) continue;
+        const prev = best.get(w);
+        if (!prev || rest.length < prev.rest.length) best.set(w, { word: w, rest });
+      }
+    }
+  }
+  const lv = (w: string) => ix.level.get(w) ?? 99;
+  return [...best.values()]
+    .sort((a, b) => lv(a.word) - lv(b.word) || a.rest.length - b.rest.length || a.word.length - b.word.length || (a.word < b.word ? -1 : 1))
+    .slice(0, SUGGEST_LIMIT);
 }
 
 export async function loadDict(url: string): Promise<PhonicsDict> {

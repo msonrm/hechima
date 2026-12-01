@@ -29,6 +29,10 @@
 @media (prefers-reduced-motion: reduce) { .ph-caret { animation: none; } }
 
 .ph-cands .ph-none { color: var(--muted); }
+/* サジェスト（前方一致）: 完全一致の候補と見分けられるよう薄い色・斜体で、残りの音を添える */
+.ph-sugg { color: var(--muted); font-style: italic; }
+.ph-sugg.selected { color: var(--fg); }
+.ph-rest { font-size: 0.72em; font-style: normal; color: var(--muted); letter-spacing: 0.02em; }
 
 .ph-bar {
   display: flex;

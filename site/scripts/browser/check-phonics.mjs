@@ -12,6 +12,8 @@
 //   6. 十字キーなし + RB = 「1」、LB + A = 「0」
 //   7. 母音 + r（RT o + r）でも or の候補（for）が出る（far の次）
 //   8. RT を単独で押して離すと ə が入る（about）。母音ボタンを押した RT は ə を足さない
+//   9'. サジェスト（3 音素から前方一致）: 完全一致の後ろに区切り線と薄い色で並ぶ・残りの音が付く・左スティックで選んで確定。
+//      完全一致が無ければ何も選ばず、右スティック↓ では確定しない
 //   9. 打ちかけが無いとき: L3 で改行、左スティック← → でカーソル移動（倒しっぱなしで繰り返す）、↑ で上の行、
 //      カーソルの位置に入る。打ちかけがあれば L3 で空白なしで確定
 import { existsSync, readdirSync } from "node:fs";
@@ -181,6 +183,35 @@ check("about が先頭", s.list[0] === "about", JSON.stringify(s.list));
 await chord("Y", "RT"); // 母音を押した RT は ə を足さない（sit の i）
 s = await state();
 check("母音ボタンを押した RT は ə を足さない", s.comp.length === 5 && s.comp[4] === "IH", JSON.stringify(s.comp));
+
+// 9'. サジェスト: d e f で、完全一致（deaf）の後ろに definitely などが薄く並ぶ。左スティック↓ で選んで確定
+await tapBtn(BTN.START);
+await chord("Y", "LB", "left"); // d
+await chord("X", "RT"); // e
+await chord("X", "up"); // f
+s = await state();
+check("d e f でサジェストが出る", s.suggestions.includes("definitely") && s.list[0] === "deaf", JSON.stringify({ list: s.list, sugg: s.suggestions }));
+check("サジェストは見た目を変えて区切り線の下", (await page.locator(".ph-cands .ph-sugg").count()) === s.suggestions.length && (await page.locator(".ph-cands .cand-divider").count()) === 1);
+check("サジェストに残りの音が添えられる", (await page.locator(".ph-cands .ph-sugg .ph-rest").first().textContent()).startsWith("…"));
+const target = s.list.length + s.suggestions.indexOf("definitely");
+for (let i = 0; i < target; i++) await stick("L", "down");
+await stick("R", "down");
+s = await state();
+check("サジェストを選んで確定すると definitely", s.text.endsWith("definitely ") && s.comp.length === 0, JSON.stringify(s.text.slice(-14)));
+// 完全一致が無いときは何も選ばず、右スティック↓ では確定しない
+await chord("Y", "LB", "left"); // d
+await chord("X", "RT"); // e
+await chord("X", "up"); // f
+await chord("Y", "right"); // n（d e f n は完全一致なし）
+s = await state();
+check("完全一致が無ければ何も選ばない", s.list.length === 0 && s.selected === -1 && s.suggestions.length > 0, JSON.stringify({ sel: s.selected, sugg: s.suggestions }));
+await stick("R", "down");
+s = await state();
+check("その状態で右スティック↓ は確定しない", s.comp.length === 4, JSON.stringify(s.comp));
+await stick("L", "down");
+await stick("R", "down");
+s = await state();
+check("左スティック↓ で先頭のサジェストを選んで確定", s.comp.length === 0 && !s.text.endsWith("definitely "), JSON.stringify(s.text.slice(-16)));
 
 // 9. カーソル移動と L3（打ちかけが無いとき）
 await tapBtn(BTN.START); // 打ちかけを取り消す

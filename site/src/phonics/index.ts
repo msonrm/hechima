@@ -4,8 +4,8 @@
 // 本文はこのモジュールが持つ文字列と、その中のキャレット位置。物理キーボードと範囲選択は扱わない。
 // 左スティックは日本語版のゲームパッドに合わせる: 打ちかけがあれば候補の送り・戻し、無ければカーソル移動。
 
-import { applyShift, candidates, loadDict, type PhonicsDict, type ShiftState } from "./engine";
-import { CONSONANTS, FACE_ORDER, SCHWA, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
+import { applyShift, candidates, loadDict, suggestions, type PhonicsDict, type ShiftState, type Suggestion } from "./engine";
+import { CONSONANTS, FACE_ORDER, SCHWA, VOWELS, preview, resolve, rowName, type Dir, type FaceName, type Phoneme } from "./layout";
 import { startPad, type PadEvent, type PadState } from "./pad";
 
 /** 右スティック↓ の 2 回目・3 回目を受け付ける間隔（GiME と同じ 400ms） */
@@ -26,10 +26,17 @@ export interface PhonicsHandle {
   caret(): number;
   /** 打ちかけの音素 id */
   composing(): string[];
-  /** 今の候補と選択位置 */
-  candidates(): { list: string[]; selected: number };
+  /** 今の候補（完全一致）と選択位置（サジェストまで通し番号。-1 = 何も選んでいない）、サジェスト */
+  candidates(): { list: string[]; selected: number; suggestions: string[] };
   stop(): void;
 }
+
+/** 音素 id → フォニックス風の表示（サジェストの「残りの音」用） */
+const LABEL = new Map<string, string>();
+for (const rows of [CONSONANTS.plain, CONSONANTS.lb, VOWELS])
+  for (const row of Object.values(rows)) for (const p of Object.values(row ?? {})) if (p && !LABEL.has(p.id)) LABEL.set(p.id, p.label);
+// AH は cup の u と ə の両方。残りの音では弱い母音のことが多いので ə と見せる（RT の単押しでも cup の u でも同じ音が入る）
+LABEL.set("AH", "ə");
 
 const ARROW: Record<Dir, string> = { none: "", left: "←", up: "↑", right: "→", down: "↓" };
 
@@ -63,7 +70,11 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
   let caret = text.length;
   let composing: Phoneme[] = [];
   let cands: string[] = [];
+  /** 打ちかけの音に前方一致する語（3 音素から、5 件まで）。完全一致の候補の後ろに並ぶ */
+  let sugg: Suggestion[] = [];
+  /** 選んでいる位置（完全一致の候補 → サジェストの通し番号）。完全一致が無いときは -1 = 何も選んでいない */
   let sel = 0;
+  const picks = () => [...cands, ...sugg.map((s) => s.word)];
   let shift: ShiftState = "off";
   let notice = "";
   /** 右スティック↓ の連打: 0 = 直前は別の操作、1 = 空白を入れた、2 = ピリオドに差し替えた */
@@ -88,8 +99,11 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
   };
 
   const recompute = () => {
-    cands = dict ? candidates(dict, composing.map((p) => p.id)) : [];
-    sel = 0;
+    const ids = composing.map((p) => p.id);
+    cands = dict ? candidates(dict, ids) : [];
+    sugg = dict ? suggestions(dict, ids, cands) : [];
+    // 完全一致が無ければ何も選ばない: 右スティック↓ では確定せず、左スティック↓ でサジェストを選んでから確定する
+    sel = cands.length > 0 ? 0 : -1;
   };
 
   /** キャレットの位置に入れる */
@@ -107,15 +121,19 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
   /** 打ちかけを確定する。候補が無ければ確定せずに false */
   const commitWord = (): boolean => {
     if (composing.length === 0) return true;
-    const w = cands[sel];
+    const w = sel >= 0 ? picks()[sel] : undefined;
     if (!w) {
-      notice = "この音の並びの語が辞書にありません。右スティック← で直してください";
+      notice =
+        sugg.length > 0
+          ? "この音で終わる語はありません。続きを打つか、左スティック↓ でサジェストを選んでください"
+          : "この音の並びの語が辞書にありません。右スティック← で直してください";
       return false;
     }
     insert(applyShift(w, shift));
     if (shift === "shift") shift = "off";
     composing = [];
     cands = [];
+    sugg = [];
     sel = 0;
     return true;
   };
@@ -222,8 +240,10 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       case "lstick":
         if (composing.length > 0) {
           // 打ちかけがあるとき: ↓ ↑ で候補を送る・戻す（← → は何もしない。英語は 1 語が 1 文節）
-          if (!e.repeat && cands.length > 0 && (e.dir === "down" || e.dir === "up")) {
-            sel = (sel + (e.dir === "down" ? 1 : cands.length - 1)) % cands.length;
+          const total = cands.length + sugg.length;
+          if (!e.repeat && total > 0 && (e.dir === "down" || e.dir === "up")) {
+            if (sel < 0) sel = e.dir === "down" ? 0 : total - 1;
+            else sel = (sel + (e.dir === "down" ? 1 : total - 1)) % total;
           }
         } else if (e.dir === "left") {
           caret = Math.max(0, caret - 1);
@@ -245,6 +265,7 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
       case "start":
         composing = [];
         cands = [];
+        sugg = [];
         sel = 0;
         break;
       case "lt":
@@ -283,24 +304,29 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
     if (composing.length) {
       const pop = document.createElement("div");
       pop.className = "candidates ph-cands";
+      const row = (w: string, i: number) =>
+        `<div class="cand-row${i === sel ? " selected" : ""}"><span class="cand-num">${i + 1}</span><span>${esc(applyShift(w, shift))}</span></div>`;
+      let html = "";
       if (cands.length === 0) {
-        pop.innerHTML = `<div class="cand-row ph-none">（候補なし）</div>`;
+        html = `<div class="cand-row ph-none">${sugg.length ? "（この音で終わる語はありません）" : "（候補なし）"}</div>`;
       } else {
-        pop.innerHTML = cands
-          .slice(0, 9)
-          .map(
-            (w, i) =>
-              `<div class="cand-row${i === sel ? " selected" : ""}"><span class="cand-num">${i + 1}</span><span>${esc(applyShift(w, shift))}</span></div>`,
-          )
-          .join("");
-        if (cands.length > 9) {
-          // 9 件より先は、選んでいる位置を中心に見せる
-          if (sel >= 9) {
-            pop.innerHTML += `<div class="cand-row selected"><span class="cand-num">${sel + 1}</span><span>${esc(applyShift(cands[sel], shift))}</span></div>`;
-          }
-          pop.innerHTML += `<div class="cand-more">${sel + 1} / ${cands.length}</div>`;
-        }
+        html = cands.slice(0, 9).map(row).join("");
+        // 9 件より先は、選んでいる位置だけ見せる
+        if (sel >= 9 && sel < cands.length) html += row(cands[sel], sel);
+        if (cands.length > 9) html += `<div class="cand-more">${Math.min(sel, cands.length - 1) + 1} / ${cands.length}</div>`;
       }
+      if (sugg.length) {
+        // サジェスト: 区切り線の下に、薄い色で。残りの音をフォニックス風の文字で添える（あとこう打てば出る）
+        html += `<div class="cand-divider"></div>`;
+        html += sugg
+          .map((s, j) => {
+            const i = cands.length + j;
+            const rest = s.rest.map((id) => esc(LABEL.get(id) ?? id.toLowerCase())).join("·");
+            return `<div class="cand-row ph-sugg${i === sel ? " selected" : ""}"><span class="cand-num">${i + 1}</span><span>${esc(applyShift(s.word, shift))}</span><span class="ph-rest">…${rest}</span></div>`;
+          })
+          .join("");
+      }
+      pop.innerHTML = html;
       wrapEl.appendChild(pop);
       const compEl = editorEl.querySelector('[data-ph="comp"]') as HTMLElement;
       const wr = wrapEl.getBoundingClientRect();
@@ -432,7 +458,7 @@ export async function mountPhonics(opts: PhonicsOptions): Promise<PhonicsHandle>
     text: () => text,
     caret: () => caret,
     composing: () => composing.map((p) => p.id),
-    candidates: () => ({ list: [...cands], selected: sel }),
+    candidates: () => ({ list: [...cands], selected: sel, suggestions: sugg.map((s) => s.word) }),
     stop: () => pad.stop(),
   };
 }
