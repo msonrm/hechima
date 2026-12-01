@@ -74,6 +74,9 @@ eq("there（母音 + r で）", top(["DH", "EH", "R"]), "there");
 eq("about を ə で", top(["AH", "B", "AW", "T"]), "about");
 eq("o + r は far の次に for", candidates(dict, ["F", "AA", "R"]).slice(0, 2), ["far", "for"]);
 eq("or を 1 つで打てば for が先頭", top(["F", "AOR"]), "for");
+eq("a + r でも air の候補（characteristic）", top(["K", "AE", "R", "AH", "K", "T", "ER", "IH", "S", "T", "IH", "K"]), "characteristic");
+eq("a + r でも air の候補（parent）", candidates(dict, ["P", "AE", "R", "AH", "N", "T"]).includes("parent"), true);
+eq("a + r の発音どおりの語が先（carry）", top(["K", "AE", "R", "IY"]), "carry");
 // u_e（長い u）は oo と yoo の両方で、同列に当たる（ありふれた語が先）
 eq("using を y なしで", top(["UW", "Z", "IH", "NG"]), "using");
 eq("using を y つきで", top(["Y", "UW", "Z", "IH", "NG"]), "using");

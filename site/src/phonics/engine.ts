@@ -38,13 +38,18 @@ export function keyOf(ids: readonly string[]): string {
 }
 
 /**
- * 「短母音 + r」と分けて打ったときの読み替え。短い o（hot）は米音では car と同じ母音（AA）なので、
- * o + r は ar（far）になる。「o + r = or」と覚えて打つ人のために、or（for）の候補も後ろに並べる
+ * 「短母音 + r」と分けて打ったときの読み替え。発音どおりの候補の後ろに並べる。
+ * - o + r: 短い o（hot）は米音では car と同じ母音（AA）なので、o + r は ar（far）になる。
+ *   「o + r = or」と覚えて打つ人のために、or（for）の候補も出す
+ * - a + r: cat の a + r（kær）は、米国の多くの話者で hair の air と言い分けない（Mary・marry・merry）。
+ *   air の候補も出す（characteristic = k a r ə k t er i s t i k）
  */
+const R_ALTERNATES: Record<string, string> = { AA: "AOR", AE: "EHR" };
 function alternates(ids: readonly string[]): string[][] {
   const out: string[][] = [];
   ids.forEach((id, i) => {
-    if (id === "AA" && ids[i + 1] === "R") out.push([...ids.slice(0, i), "AOR", ...ids.slice(i + 2)]);
+    const alt = R_ALTERNATES[id];
+    if (alt && ids[i + 1] === "R") out.push([...ids.slice(0, i), alt, ...ids.slice(i + 2)]);
   });
   return out;
 }
