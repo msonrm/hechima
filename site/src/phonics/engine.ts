@@ -171,42 +171,79 @@ function lowerBound(a: readonly string[], x: string): number {
   return lo;
 }
 
+/** サジェストで同じとみなす弱い母音（CMUdict は弱い「リ」を i でも ee でも登録していて、語ごとにばらつく） */
+const WEAK_VOWELS = new Set(["IH", "IY", "EH", "AH"]);
+
 /**
  * 打ちかけの音に前方一致する語（サジェスト）。完全一致の候補（exclude）は除く。
- * 並びはありふれた語が先（SCOWL の段階）→ 残りの音が少ない順 → 短い語。
+ *
+ * 1 音ずつ比べる。発音どおりに一致した語（strict）を全部先に並べ、枠が余ったら、弱い母音どうし
+ * （i・ee・e・ə）を同じとみなして一致した語で埋める（responsibly は r i s…、responsibility は r ee s… と
+ * 辞書の登録がばらつくため）。発音どおりに打つ人のサジェストは、ゆるい一致があっても変わらない。
+ * それぞれの中では、ありふれた語が先（SCOWL の段階）→ 残りの音が少ない順 → 短い語。
+ *
  * 打ち終わりの音が、続けて打つ音とまとまる場合も拾う:
- * - 母音の後に r を打つと r のついた母音になる（s t o → star = s t ar）
+ * - 母音の後に r を打つと r のついた母音になる（s t o → start = s t ar t）
  * - y の後に u_e を打つと u_e になる（k u m y → community = k u m u_e …）
  */
 export function suggestions(dict: PhonicsDict, ids: readonly string[], exclude: readonly string[] = []): Suggestion[] {
   if (ids.length < SUGGEST_MIN) return [];
   const ix = indexOf(dict);
   const typed = keyOf(ids).split(" ");
-  const head = typed.slice(0, -1);
-  const last = typed[typed.length - 1];
-  // [前方一致させる文字列, 完全一致も含めるか, 残りの音の頭に足す音]
-  const probes: [string, boolean, string[]][] = [[typed.join(" "), false, []]];
-  if (R_MERGE.has(last)) probes.push([[...head, last + "R"].join(" "), true, ["R"]]);
-  if (last === "Y") probes.push([[...head, "UW"].join(" "), true, ["UW"]]);
+  const n = typed.length;
+  const last = typed[n - 1];
   const skip = new Set(exclude.map((w) => w.toLowerCase()));
-  const best = new Map<string, Suggestion>();
-  for (const [p, inclusive, extra] of probes) {
-    let i = lowerBound(ix.keys, inclusive ? p : p + " ");
-    for (let n = 0; i < ix.keys.length && n < SUGGEST_SCAN_MAX; i++, n++) {
+  const best = new Map<string, { s: Suggestion; strict: boolean }>();
+  // 走査は先頭の音でそろう範囲だけ（先頭が弱い母音なら、弱い母音それぞれの範囲）
+  const heads = WEAK_VOWELS.has(typed[0]) ? [...WEAK_VOWELS] : [typed[0]];
+  for (const head of heads) {
+    for (let i = lowerBound(ix.keys, head + " "), seen = 0; i < ix.keys.length && seen < SUGGEST_SCAN_MAX; i++, seen++) {
       const k = ix.keys[i];
-      if (!(k.startsWith(p + " ") || (inclusive && k === p))) break;
-      const rest = [...extra, ...k.split(" ").slice(typed.length)];
+      if (!k.startsWith(head + " ")) break;
+      const t = k.split(" ");
+      if (t.length < n) continue;
+      let strict = true;
+      let ok = true;
+      let extra: string[] = [];
+      for (let j = 0; j < n; j++) {
+        if (t[j] === typed[j]) continue;
+        if (j === n - 1 && R_MERGE.has(last) && t[j] === last + "R") {
+          extra = ["R"];
+          continue;
+        }
+        if (j === n - 1 && last === "Y" && t[j] === "UW") {
+          extra = ["UW"];
+          continue;
+        }
+        if (WEAK_VOWELS.has(t[j]) && WEAK_VOWELS.has(typed[j])) {
+          strict = false;
+          continue;
+        }
+        ok = false;
+        break;
+      }
+      // 打った音と同じ長さのキーは、続けて打つ音とまとまるとき（start の ar、community の u_e）だけ
+      if (!ok || (t.length === n && extra.length === 0)) continue;
+      const rest = [...extra, ...t.slice(n)];
       for (const w of dict.exact[k]) {
         if (skip.has(w.toLowerCase())) continue;
         const prev = best.get(w);
-        if (!prev || rest.length < prev.rest.length) best.set(w, { word: w, rest });
+        if (!prev || (strict && !prev.strict) || (strict === prev.strict && rest.length < prev.s.rest.length)) best.set(w, { s: { word: w, rest }, strict });
       }
     }
   }
   const lv = (w: string) => ix.level.get(w) ?? 99;
   return [...best.values()]
-    .sort((a, b) => lv(a.word) - lv(b.word) || a.rest.length - b.rest.length || a.word.length - b.word.length || (a.word < b.word ? -1 : 1))
-    .slice(0, SUGGEST_LIMIT);
+    .sort(
+      (a, b) =>
+        Number(b.strict) - Number(a.strict) ||
+        lv(a.s.word) - lv(b.s.word) ||
+        a.s.rest.length - b.s.rest.length ||
+        a.s.word.length - b.s.word.length ||
+        (a.s.word < b.s.word ? -1 : 1),
+    )
+    .slice(0, SUGGEST_LIMIT)
+    .map((x) => x.s);
 }
 
 export async function loadDict(url: string): Promise<PhonicsDict> {
