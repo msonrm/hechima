@@ -38,14 +38,53 @@ export function keyOf(ids: readonly string[]): string {
 }
 
 /**
- * 「短母音 + r」と分けて打ったときの読み替え。短い o（hot）は米音では car と同じ母音（AA）なので、
- * o + r は ar（far）になる。「o + r = or」と覚えて打つ人のために、or（for）の候補も後ろに並べる
+ * 言い分けないことが多い音の読み替え。発音どおりの候補の後ろに並べる（置き換えの少ない読み替えほど先）。
+ *
+ * 母音 + r と分けて打ったとき（フォニックスでは「長母音 + r」と考えるのが自然なので、r のついた母音にも当てる）:
+ * - o + r → or（far の次に for。短い o は米音で car と同じ母音）
+ * - a + r → air（Mary・marry・merry。characteristic = k a r ə k t er i s t i k）
+ * - o_e + r → or（more = m o_e r。horse と hoarse の合流）
+ * - u + r → er（her = h u r。hurry と furry）
+ * - a_e + r → air（there = dh a_e r）
+ * - ee + r → ear（year = y ee r）
+ * - u_e + r → ure（sure = sh u_e r）
+ * 1 つの音どうし:
+ * - ure ↔ or（cure と force の合流。sure = sh or）
+ * - o ↔ aw（cot と caught の合流。talk = t o k、hot = h aw t）。r の前の o は上の o + r のほう
  */
+const R_PAIRS: Record<string, string> = { AA: "AOR", AE: "EHR", OW: "AOR", AH: "ER", EY: "EHR", IY: "IHR", UW: "UHR" };
+const SWAPS: Record<string, string> = { UHR: "AOR", AOR: "UHR", AA: "AO", AO: "AA" };
+/** 読み替えの組み合わせの上限（1 語に読み替えられる音が多くても重くならないように） */
+const ALTERNATES_MAX = 16;
+
 function alternates(ids: readonly string[]): string[][] {
+  // 読み替えられる位置ごとに [元の音, 読み替えた音] を作り、置き換えの少ない組み合わせから並べる
+  type Slot = { at: number; len: number; alt: string };
+  const slots: Slot[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    if (R_PAIRS[id] && ids[i + 1] === "R") {
+      slots.push({ at: i, len: 2, alt: R_PAIRS[id] });
+      i++;
+    } else if (SWAPS[id] && !(id === "AA" && ids[i + 1] === "R")) {
+      slots.push({ at: i, len: 1, alt: SWAPS[id] });
+    }
+  }
   const out: string[][] = [];
-  ids.forEach((id, i) => {
-    if (id === "AA" && ids[i + 1] === "R") out.push([...ids.slice(0, i), "AOR", ...ids.slice(i + 2)]);
-  });
+  for (let n = 1; n <= slots.length && out.length < ALTERNATES_MAX; n++) {
+    for (const pick of combinations(slots, n)) {
+      if (out.length >= ALTERNATES_MAX) break;
+      const t: string[] = [];
+      for (let i = 0; i < ids.length; ) {
+        const s = pick.find((p) => p.at === i);
+        if (s) {
+          t.push(s.alt);
+          i += s.len;
+        } else t.push(ids[i++]);
+      }
+      out.push(t);
+    }
+  }
   return out;
 }
 

@@ -74,6 +74,20 @@ eq("there（母音 + r で）", top(["DH", "EH", "R"]), "there");
 eq("about を ə で", top(["AH", "B", "AW", "T"]), "about");
 eq("o + r は far の次に for", candidates(dict, ["F", "AA", "R"]).slice(0, 2), ["far", "for"]);
 eq("or を 1 つで打てば for が先頭", top(["F", "AOR"]), "for");
+eq("a + r でも air の候補（characteristic）", top(["K", "AE", "R", "AH", "K", "T", "ER", "IH", "S", "T", "IH", "K"]), "characteristic");
+eq("a + r でも air の候補（parent）", candidates(dict, ["P", "AE", "R", "AH", "N", "T"]).includes("parent"), true);
+eq("a + r の発音どおりの語が先（carry）", top(["K", "AE", "R", "IY"]), "carry");
+// 言い分けないことが多い音（発音どおりの候補の後ろに並ぶ）
+eq("u + r で er（her）", top(["HH", "AH", "R"]), "her");
+eq("o_e + r で or（more）", top(["M", "OW", "R"]), "more");
+eq("a_e + r で air（there）", candidates(dict, ["DH", "EY", "R"]).includes("there"), true);
+eq("ee + r で ear（year）", top(["Y", "IY", "R"]), "year");
+eq("u_e + r で ure（sure）", top(["SH", "UW", "R"]), "sure");
+eq("ure ↔ or（sure = sh or）", candidates(dict, ["SH", "AOR"]).includes("sure"), true);
+eq("cot–caught: talk を o で", top(["T", "AA", "K"]), "talk");
+eq("cot–caught: hot を aw で", candidates(dict, ["HH", "AO", "T"]).includes("hot"), true);
+eq("cot–caught: k o t で cot も caught も出る（CMUdict は caught の主発音も o）", ["cot", "caught"].every((w) => candidates(dict, ["K", "AA", "T"]).includes(w)), true);
+eq("読み替えは発音どおりの後ろ（car を ar で → car が先、core は後ろにも出ない）", top(["K", "AAR"]), "car");
 // u_e（長い u）は oo と yoo の両方で、同列に当たる（ありふれた語が先）
 eq("using を y なしで", top(["UW", "Z", "IH", "NG"]), "using");
 eq("using を y つきで", top(["Y", "UW", "Z", "IH", "NG"]), "using");
