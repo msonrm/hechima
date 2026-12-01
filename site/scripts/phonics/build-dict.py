@@ -22,6 +22,8 @@
   - 「reduced」側のキーは、強勢のない母音（数字 0）を AH（ə）に寄せたもの。
     曖昧母音を ə で打っても当たるようにする。ゆるい照合で、候補は exact の後ろに並ぶ
 
+levels: SCOWL の段階ごとの語の一覧。サジェスト（前方一致）で、発音の違う語どうしを並べるのに使う。
+
 候補の並び: 優先順の指定 → SCOWL の段階（小さいほどありふれた語。大文字の語は +30）→ 主発音か → 短い順 → 綴り順。
 """
 import argparse
@@ -125,11 +127,18 @@ def build(cmudict: Path, scowl: Path, max_level: int):
         return out
 
     pack = lambda m: {k: ordered(v) for k, v in sorted(m.items())}
+    exact_packed = pack(exact)
+    # 発音の違う語どうしを並べる（打ちかけの音に前方一致するサジェスト）ための、語のありふれ度。
+    # SCOWL の段階（大文字の語は +UPPER_PENALTY）ごとに語をまとめる: {"10": ["a", "about", ...], ...}
+    levels = defaultdict(list)
+    for w in sorted({w for v in exact_packed.values() for w in v}):
+        levels[str(level[w])].append(w)
     return {
         "format": "phonics-dict-1",
         "source": "CMU Pronouncing Dictionary + SCOWL 2020.12.07 (max level %d) + priority.txt" % max_level,
-        "exact": pack(exact),
+        "exact": exact_packed,
         "reduced": pack(reduced),
+        "levels": dict(sorted(levels.items(), key=lambda x: int(x[0]))),
     }
 
 

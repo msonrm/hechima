@@ -19,7 +19,7 @@ const load = async (rel) => {
   return import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
 };
 const { resolve, SCHWA } = await load("../src/phonics/layout.ts");
-const { keyOf, candidates, applyShift } = await load("../src/phonics/engine.ts");
+const { keyOf, candidates, suggestions, applyShift } = await load("../src/phonics/engine.ts");
 const dict = JSON.parse(readFileSync(fileURLToPath(new URL("../public/phonics/dict.json", import.meta.url)), "utf8"));
 
 let fail = 0;
@@ -89,7 +89,19 @@ eq("発音どおりなら逃げ道は働かない（sit）", candidates(dict, ["
 eq("どうやっても無ければ候補なし", candidates(dict, ["NG", "NG", "NG"]), []);
 eq("音が無ければ候補なし", candidates(dict, []), []);
 
-// --- 4. シフト ---
+// --- 4. サジェスト（打ちかけの音に前方一致する語。3 音素から、5 件まで） ---
+const sw = (ids) => suggestions(dict, ids, candidates(dict, ids)).map((s) => s.word);
+eq("2 音素ではまだ出さない", suggestions(dict, ["D", "EH"]), []);
+eq("d e f で definitely が出る", sw(["D", "EH", "F"]).includes("definitely"), true);
+eq("5 件まで", sw(["S", "T", "R"]).length, 5);
+eq("完全一致の候補は除く（deaf）", sw(["D", "EH", "F"]).includes("deaf"), false);
+eq("ありふれた語が先（i n f er → information が先頭）", sw(["IH", "N", "F", "ER"])[0], "information");
+eq("残りの音が付く", suggestions(dict, ["D", "EH", "F"]).find((s) => s.word === "definite").rest, ["AH", "N", "AH", "T"]);
+eq("打ち終わりの母音 + 続けて打つ r（s t o → start）", sw(["S", "T", "AA"]).includes("start"), true);
+eq("start の残りの音は r t", suggestions(dict, ["S", "T", "AA"]).find((s) => s.word === "start").rest, ["R", "T"]);
+eq("打ち終わりの y + 続けて打つ u_e（k u m y → community）", sw(["K", "AH", "M", "Y"]).includes("community"), true);
+
+// --- 5. シフト ---
 eq("Shift は頭だけ", applyShift("london", "shift"), "London");
 eq("Caps は全部", applyShift("nasa", "caps"), "NASA");
 eq("CAPS も全部", applyShift("ok", "capsLock"), "OK");
