@@ -18,7 +18,7 @@ const R_MERGE = new Set(["AA", "AO", "EH", "IH", "UH"]);
 /**
  * 打った音素の並びを辞書のキーにする（build-dict.py の key_of と同じ規則）。
  * - 「母音 + r」と分けて打っても r のついた母音 1 つと同じになる
- * - y + u_e は u_e と同じ。u_e（長い u）は oo（moon）と yoo（use）の両方の音で、どちらも同列に当たる
+ * - y + ū は ū と同じ。ū（長い u）は oo（moon）と yoo（use）の両方の音で、どちらも同列に当たる
  */
 export function keyOf(ids: readonly string[]): string {
   const out: string[] = [];
@@ -43,11 +43,11 @@ export function keyOf(ids: readonly string[]): string {
  * 母音 + r と分けて打ったとき（フォニックスでは「長母音 + r」と考えるのが自然なので、r のついた母音にも当てる）:
  * - o + r → or（far の次に for。短い o は米音で car と同じ母音）
  * - a + r → air（Mary・marry・merry。characteristic = k a r ə k t er i s t i k）
- * - o_e + r → or（more = m o_e r。horse と hoarse の合流）
+ * - ō + r → or（more = m ō r。horse と hoarse の合流）
  * - u + r → er（her = h u r。hurry と furry）
- * - a_e + r → air（there = dh a_e r）
- * - ee + r → ear（year = y ee r）
- * - u_e + r → ure（sure = sh u_e r）
+ * - ā + r → air（there = dh ā r）
+ * - ē + r → ear（year = y ē r）
+ * - ū + r → ure（sure = sh ū r）
  * 1 つの音どうし:
  * - ure ↔ or（cure と force の合流。sure = sh or）
  * - o ↔ aw（cot と caught の合流。talk = t o k、hot = h aw t）。r の前の o は上の o + r のほう
@@ -102,7 +102,7 @@ const FALLBACK_MAX = 8;
 
 /**
  * 候補が 1 つも無いときの逃げ道: 打った短母音を ə とみなして引き直す。
- * definitely を d e f i n i t l ee と、弱い母音を綴りや英国式の発音（ɪ）につられて打っても出る。
+ * definitely を d e f i n i t l ē と、弱い母音を綴りや英国式の発音（ɪ）につられて打っても出る。
  * 置き換える数の少ない順に試し、候補が出た段で止める。発音どおりに打てば候補があるので、ここは働かない
  */
 function schwaFallback(dict: PhonicsDict, ids: readonly string[]): string[] {
@@ -171,20 +171,20 @@ function lowerBound(a: readonly string[], x: string): number {
   return lo;
 }
 
-/** サジェストで同じとみなす弱い母音（CMUdict は弱い「リ」を i でも ee でも登録していて、語ごとにばらつく） */
+/** サジェストで同じとみなす弱い母音（CMUdict は弱い「リ」を i でも ē でも登録していて、語ごとにばらつく） */
 const WEAK_VOWELS = new Set(["IH", "IY", "EH", "AH"]);
 
 /**
  * 打ちかけの音に前方一致する語（サジェスト）。完全一致の候補（exclude）は除く。
  *
  * 1 音ずつ比べる。発音どおりに一致した語（strict）を全部先に並べ、枠が余ったら、弱い母音どうし
- * （i・ee・e・ə）を同じとみなして一致した語で埋める（responsibly は r i s…、responsibility は r ee s… と
+ * （i・ē・e・ə）を同じとみなして一致した語で埋める（responsibly は r i s…、responsibility は r ē s… と
  * 辞書の登録がばらつくため）。発音どおりに打つ人のサジェストは、ゆるい一致があっても変わらない。
  * それぞれの中では、ありふれた語が先（SCOWL の段階）→ 残りの音が少ない順 → 短い語。
  *
  * 打ち終わりの音が、続けて打つ音とまとまる場合も拾う:
  * - 母音の後に r を打つと r のついた母音になる（s t o → start = s t ar t）
- * - y の後に u_e を打つと u_e になる（k u m y → community = k u m u_e …）
+ * - y の後に ū を打つと ū になる（k u m y → community = k u m ū …）
  */
 export function suggestions(dict: PhonicsDict, ids: readonly string[], exclude: readonly string[] = []): Suggestion[] {
   if (ids.length < SUGGEST_MIN) return [];
@@ -222,7 +222,7 @@ export function suggestions(dict: PhonicsDict, ids: readonly string[], exclude: 
         ok = false;
         break;
       }
-      // 打った音と同じ長さのキーは、続けて打つ音とまとまるとき（start の ar、community の u_e）だけ
+      // 打った音と同じ長さのキーは、続けて打つ音とまとまるとき（start の ar、community の ū）だけ
       if (!ok || (t.length === n && extra.length === 0)) continue;
       const rest = [...extra, ...t.slice(n)];
       for (const w of dict.exact[k]) {
