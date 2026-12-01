@@ -114,6 +114,10 @@ eq("残りの音が付く", suggestions(dict, ["D", "EH", "F"]).find((s) => s.wo
 eq("打ち終わりの母音 + 続けて打つ r（s t o → start）", sw(["S", "T", "AA"]).includes("start"), true);
 eq("start の残りの音は r t", suggestions(dict, ["S", "T", "AA"]).find((s) => s.word === "start").rest, ["R", "T"]);
 eq("打ち終わりの y + 続けて打つ u_e（k u m y → community）", sw(["K", "AH", "M", "Y"]).includes("community"), true);
+// 弱い母音（i・ee・e・ə）の揺れ: 発音どおりに一致した語が先、枠が余ったらゆるい一致で埋める
+eq("responsibly は r i s…、responsibility は r ee s… でも出る", sw(["R", "IH", "S", "P", "AA", "N", "S", "AH"]).includes("responsibility"), true);
+eq("発音どおりに一致した語が先（r i s p o n s → responses が先頭）", sw(["R", "IH", "S", "P", "AA", "N", "S"])[0], "responses");
+eq("ゆるい一致は発音どおりの後ろ（responsibly が responsibility より先）", (() => { const s = sw(["R", "IH", "S", "P", "AA", "N", "S", "AH"]); return s.indexOf("responsibly") < s.indexOf("responsibility"); })(), true);
 
 // --- 5. シフト ---
 eq("Shift は頭だけ", applyShift("london", "shift"), "London");
