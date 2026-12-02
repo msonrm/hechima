@@ -163,8 +163,8 @@ class MainActivity : Activity() {
         // 清音だけのフリック盤。左下は直前の字を拗音にする（か→きゃ、そ→しょ）。
         col.addView(TextView(this).apply {
             text = "清音だけのフリック盤。濁点・小さい字・ー・っ はありません。" +
-                "左下の「拗音化」は直前の字を変えます（か→きゃ、く→きゅ、こ→きょ）。" +
-                "伸ばす音は母音で（こおひい）、っ は抜いて（ちょと）打ちます。"
+                "左下は押すたびに直前の字を順に変えます（か→かっ→きゃ→きゃっ→か、き→きっ→き）。" +
+                "伸ばす音は母音で打ちます（こおひい）。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(8), 0, dp(4))
         })
@@ -310,13 +310,12 @@ class MainActivity : Activity() {
         input.text.replace(start, end, k)
     }
 
-    /** 直前の字を拗音にする（か→きゃ）。変えられない字なら何もしない。 */
+    /** 左下キー。直前の字を順に変える（か→かっ→きゃ→きゃっ→か）。変えられなければ何もしない。 */
     private fun yoonize() {
         val t = input.text
         val (pos, _) = cursor()
-        if (pos <= 0) return
-        val y = toYoon(t[pos - 1]) ?: return
-        t.replace(pos - 1, pos, y)
+        val (len, rep) = cycleSmall(t.subSequence(0, pos)) ?: return
+        t.replace(pos - len, pos, rep)
     }
 
     private fun backspace() {

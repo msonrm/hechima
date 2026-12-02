@@ -17,9 +17,10 @@ import kotlin.math.roundToInt
 /**
  * 清音だけのフリック盤（3列×4段）。
  *
- * 濁点・半濁点・小書き・長音・促音のキーはない。左下は「拗音化」キーで、
- * 直前の字を あ段→ゃ、う段→ゅ、お段→ょ に変える（か→きゃ、そ→しょ）。
- * い段・え段と、あ行・や行・わ行の字は変えない。右下は一字消す。
+ * 濁点・半濁点・小書き・長音・促音のキーはない。左下は「拗音・っ」キーで、
+ * 押すたびに直前の字を順に変える（か→かっ→きゃ→きゃっ→か）。拗音は
+ * あ段→ゃ、う段→ゅ、お段→ょ。拗音にならない字は 字→字っ→字 と回る。「ん」は変えない。
+ * 右下は一字消す。
  *
  * フリックの向き: 中央=あ段、左=い段、上=う段、右=え段、下=お段。
  */
@@ -41,7 +42,7 @@ class FlickPad(
             Kana("あいうえお"), Kana("かきくけこ"), Kana("さしすせそ"),
             Kana("たちつてと"), Kana("なにぬねの"), Kana("はひふへほ"),
             Kana("まみむめも"), Kana("や ゆ よ"), Kana("らりるれろ"),
-            Action("拗音化", "ゃゅょ") { onYoon() }, Kana("わをん  "), Action("消す", "⌫") { onBackspace() },
+            Action("拗音・っ", "か→かっ→きゃ") { onYoon() }, Kana("わをん  "), Action("消す", "⌫") { onBackspace() },
         )
         keys.forEach { addView(keyView(it)) }
     }
@@ -159,3 +160,32 @@ private val YOON: Map<Char, String> = buildMap {
 
 /** 直前の字の拗音形。変えられない字なら null。 */
 fun toYoon(c: Char): String? = YOON[c]
+
+/** 拗音形（きゃ）から元の字（か）へ。 */
+private val YOON_BACK: Map<String, Char> = YOON.entries.associate { (k, v) -> v to k }
+
+private fun isKana(c: Char) = c in 'ぁ'..'ゖ' && c != 'っ' && c != 'ん' &&
+    c !in "ぁぃぅぇぉゃゅょゎゕゖ"
+
+/**
+ * 左下キーの順送り。カーソルの前の文字列を見て、末尾から何字を何に置き換えるかを返す。
+ * か → かっ → きゃ → きゃっ → か。拗音にならない字は き → きっ → き。
+ * 変えられないときは null。
+ */
+fun cycleSmall(before: CharSequence): Pair<Int, String>? {
+    val n = before.length
+    if (n == 0) return null
+    fun tail(k: Int) = if (n >= k) before.subSequence(n - k, n).toString() else ""
+    // きゃっ → か
+    if (tail(1) == "っ" && n >= 3) YOON_BACK[tail(3).dropLast(1)]?.let { return 3 to it.toString() }
+    // きゃ → きゃっ
+    if (n >= 2 && YOON_BACK.containsKey(tail(2))) return 0 to "っ"
+    // かっ → きゃ、きっ → き
+    if (tail(1) == "っ" && n >= 2 && isKana(before[n - 2])) {
+        val c = before[n - 2]
+        return toYoon(c)?.let { 2 to it } ?: (2 to c.toString())
+    }
+    // か → かっ
+    if (isKana(before[n - 1])) return 0 to "っ"
+    return null
+}
