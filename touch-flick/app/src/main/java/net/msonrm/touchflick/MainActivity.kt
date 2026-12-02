@@ -26,6 +26,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -39,6 +40,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.ln
@@ -75,6 +78,8 @@ class MainActivity : Activity() {
     private lateinit var engineGroup: RadioGroup
     private lateinit var noiseBar: SeekBar
     private lateinit var noiseLabel: TextView
+    private lateinit var realtime: CheckBox
+    private lateinit var verbose: CheckBox
     private lateinit var status: TextView
     private lateinit var log: TextView
     private val actionButtons = mutableListOf<Button>()
@@ -200,6 +205,16 @@ class MainActivity : Activity() {
         col.addView(noiseBar)
 
         heading("4. 実行")
+        realtime = CheckBox(this).apply {
+            text = "実時間の速さで送る（マイクと同じ速さ。外すと一気に送る）"
+            isChecked = true
+        }
+        col.addView(realtime)
+        verbose = CheckBox(this).apply {
+            text = "経過を詳しく記録する"
+            isChecked = true
+        }
+        col.addView(verbose)
         listOf(
             button("認識する（読み上げ→ノイズ→認識）") { runOnce() },
             button("ノイズを変えて全段階で認識") { runSweep() },
@@ -504,26 +519,54 @@ class MainActivity : Activity() {
         val started = SystemClock.elapsedRealtime()
         var finished = false
         var audioRead = false
+        val trace = StringBuilder()
+        var rmsMax = -100f
+        var rmsCount = 0
+        var lastPartial = ""
+        val written = AtomicInteger(0)
+        val writeDoneAt = AtomicLong(-1)
+        val writeBroken = AtomicLong(-1)
+        fun mark(ev: String) { trace.append(ev).append('@').append(SystemClock.elapsedRealtime() - started).append(' ') }
+        val pace = realtime.isChecked
 
         fun finish(text: String, line: String) {
             if (finished) return
             finished = true
             val ms = SystemClock.elapsedRealtime() - started
             log("[${engineName()} ${label ?: snrLabel(snr)}] $line（${ms}ms）")
+            if (verbose.isChecked) {
+                val w = written.get()
+                val wState = when {
+                    writeDoneAt.get() >= 0 -> "送り終え@${writeDoneAt.get()}"
+                    writeBroken.get() >= 0 -> "途中で閉じられた@${writeBroken.get()}"
+                    else -> "送信中"
+                }
+                log("    経過: ${trace.toString().trim().ifEmpty { "なし" }}")
+                log("    送った音声: $w / ${pcm.size} バイト（$wState、${if (pace) "実時間" else "一気"}）")
+                log("    音量通知: ${rmsCount}回, 最大 %.1f dB".format(rmsMax) +
+                    if (lastPartial.isNotEmpty()) ", 途中結果: $lastPartial" else "")
+            }
             finishRecognition()
             done(Outcome(snr, text, ms))
         }
 
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                status("認識中…（${engineName()}、${snrLabel(snr)}）")
+                mark("準備")
+                status("認識中…（${engineName()}、${label ?: snrLabel(snr)}）")
             }
-            override fun onBeginningOfSpeech() { audioRead = true }
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBeginningOfSpeech() { audioRead = true; mark("発話開始") }
+            override fun onRmsChanged(rmsdB: Float) {
+                rmsCount++
+                if (rmsdB > rmsMax) rmsMax = rmsdB
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onEndOfSpeech() { mark("発話終了") }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!p.isNullOrBlank()) lastPartial = p
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) { mark("event$eventType") }
 
             override fun onError(error: Int) {
                 val name = errorName(error)
@@ -543,8 +586,10 @@ class MainActivity : Activity() {
             override fun onResults(results: Bundle?) {
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                 val conf = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
-                if (list.isEmpty()) {
-                    finish("（空）", "結果が空でした")
+                mark("結果")
+                if (list.isEmpty() || list.all { it.isBlank() }) {
+                    val keys = results?.keySet()?.joinToString(",") ?: "なし"
+                    finish("（空）", "結果が空でした（中身のキー: $keys）")
                     return
                 }
                 val lines = list.mapIndexed { i, s ->
@@ -559,7 +604,7 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
@@ -574,14 +619,27 @@ class MainActivity : Activity() {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { os ->
                     var off = 0
                     val chunk = RATE / 10 * 2 // 100ms ぶん
+                    val t0 = SystemClock.elapsedRealtime()
                     while (off < pcm.size) {
                         val n = minOf(chunk, pcm.size - off)
                         os.write(pcm, off, n)
                         off += n
+                        written.set(off)
+                        if (pace) {
+                            // マイクと同じ速さで流す（off バイト = off/2/RATE 秒）
+                            val due = t0 + off / 2 * 1000L / RATE
+                            val wait = due - SystemClock.elapsedRealtime()
+                            if (wait > 0) Thread.sleep(wait)
+                        }
                     }
+                    os.flush()
                 }
+                writeDoneAt.set(SystemClock.elapsedRealtime() - started)
             } catch (e: IOException) {
                 // 認識が先に終わって読み口が閉じられた
+                writeBroken.set(SystemClock.elapsedRealtime() - started)
+            } catch (e: InterruptedException) {
+                writeBroken.set(SystemClock.elapsedRealtime() - started)
             }
         }.apply { isDaemon = true; start() }
 
