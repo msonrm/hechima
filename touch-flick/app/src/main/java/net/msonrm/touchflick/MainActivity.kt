@@ -567,6 +567,12 @@ class MainActivity : Activity() {
                 if (!p.isNullOrBlank()) lastPartial = p
             }
             override fun onEvent(eventType: Int, params: Bundle?) { mark("event$eventType") }
+            // 区切りごとの結果（端末によってはこちらに最終結果が来る）
+            override fun onSegmentResults(segmentResults: Bundle) {
+                mark("区切り結果")
+                val p = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!p.isNullOrBlank()) lastPartial = p
+            }
 
             override fun onError(error: Int) {
                 val name = errorName(error)
@@ -588,8 +594,15 @@ class MainActivity : Activity() {
                 val conf = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                 mark("結果")
                 if (list.isEmpty() || list.all { it.isBlank() }) {
-                    val keys = results?.keySet()?.joinToString(",") ?: "なし"
-                    finish("（空）", "結果が空でした（中身のキー: $keys）")
+                    val keys = results?.keySet()?.joinToString(",")?.ifEmpty { "なし" } ?: "なし"
+                    if (lastPartial.isNotEmpty()) {
+                        // Google の認識エンジンは、音声を直接渡すと最終結果を空で返すことがある。
+                        // 途中結果には文字が出ているので、最後の途中結果を答えとして使う。
+                        finish("$lastPartial（途中）",
+                            "最終結果は空でした（中身のキー: $keys）。最後の途中結果を使います\n  1. $lastPartial")
+                    } else {
+                        finish("（空）", "結果が空でした（中身のキー: $keys）")
+                    }
                     return
                 }
                 val lines = list.mapIndexed { i, s ->
