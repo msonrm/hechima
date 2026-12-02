@@ -204,6 +204,7 @@ class MainActivity : Activity() {
             button("認識する（読み上げ→ノイズ→認識）") { runOnce() },
             button("ノイズを変えて全段階で認識") { runSweep() },
             button("いまのノイズで聴いてみる") { listen() },
+            button("マイクに切り替わっていないか確かめる（無音を渡す）") { runSilenceTest() },
         ).forEach { b ->
             actionButtons += b
             col.addView(b)
@@ -393,6 +394,7 @@ class MainActivity : Activity() {
 
     private fun runOnce() {
         if (busy) return
+        if (!ensureMic { runOnce() }) return
         setBusy(true)
         synthesize { sig ->
             val snr = currentSnr()
@@ -405,6 +407,7 @@ class MainActivity : Activity() {
 
     private fun runSweep() {
         if (busy) return
+        if (!ensureMic { runSweep() }) return
         setBusy(true)
         synthesize { sig ->
             val results = mutableListOf<Outcome>()
@@ -427,6 +430,49 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * 無音だけを渡す。認識中に声を出して、その声が文字になればマイクに切り替わっている。
+     * 何も返らなければ（NO_MATCH など）、渡した音声が使われている。
+     */
+    private fun runSilenceTest() {
+        if (busy) return
+        if (!ensureMic { runSilenceTest() }) return
+        setBusy(true)
+        status("無音を渡しています。いまから数秒、スマホに向かって何か話してください。")
+        recognize(FloatArray(RATE * 4), null, "無音テスト") { o ->
+            log("  → 話した言葉が出ていればマイクに切り替わっています。NO_MATCH や空なら、渡した音声が使われています。")
+            status("無音テストが終わりました。")
+            setBusy(false)
+        }
+    }
+
+    // ---- マイク権限 ------------------------------------------------------------
+    // 音声を直接渡す場合も、Android は呼び出し側に RECORD_AUDIO を求める
+    // （RecognitionService.checkPermissionAndStartDataDelivery）。マイクは開かない。
+
+    private var afterMicGranted: (() -> Unit)? = null
+
+    /** 許可済みなら true。未許可なら許可を求め、許可されたら [then] を実行する。 */
+    private fun ensureMic(then: () -> Unit): Boolean {
+        if (hasMicPermission()) return true
+        afterMicGranted = then
+        status("Android の音声認識を呼ぶにはマイクの許可が要ります（音声は直接渡し、マイクは使いません）。")
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+        return false
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_MIC) return
+        val next = afterMicGranted
+        afterMicGranted = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            next?.invoke()
+        } else {
+            status("マイクの許可がないと、Android の音声認識は呼べません。")
+        }
+    }
+
     private fun engineName() = if (onDevice()) "端末内" else "標準"
 
     private fun newRecognizer(): SpeechRecognizer? {
@@ -443,7 +489,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun recognize(sig: FloatArray, snr: Int?, done: (Outcome) -> Unit) {
+    private fun recognize(sig: FloatArray, snr: Int?, label: String? = null, done: (Outcome) -> Unit) {
         finishRecognition()
         val rec = newRecognizer()
         if (rec == null) {
@@ -463,7 +509,7 @@ class MainActivity : Activity() {
             if (finished) return
             finished = true
             val ms = SystemClock.elapsedRealtime() - started
-            log("[${engineName()} ${snrLabel(snr)}] $line（${ms}ms）")
+            log("[${engineName()} ${label ?: snrLabel(snr)}] $line（${ms}ms）")
             finishRecognition()
             done(Outcome(snr, text, ms))
         }
@@ -483,7 +529,7 @@ class MainActivity : Activity() {
                 val name = errorName(error)
                 val hint = when (error) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        " マイクの許可を求められました。認識エンジンが音声入力を使わず、マイクに切り替えた可能性があります。"
+                        " マイクの許可が要ります。設定でこのアプリにマイクを許可してください。"
                     SpeechRecognizer.ERROR_NO_MATCH ->
                         " 何も聞き取れませんでした。"
                     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
@@ -599,7 +645,6 @@ class MainActivity : Activity() {
         main.postDelayed({ rec.destroy() }, 3000)
     }
 
-    @Suppress("unused")
     private fun hasMicPermission() =
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -625,6 +670,7 @@ class MainActivity : Activity() {
         const val RATE = 16000
         const val ID_CLOUD = 1001
         const val ID_ON_DEVICE = 1002
+        const val REQ_MIC = 2001
     }
 }
 

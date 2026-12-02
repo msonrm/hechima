@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 認識エンジンが音声入力に未対応だとマイクに切り替わるため、宣言だけしておく。
-         アプリからは求めない（求められたら画面で知らせる）。 -->
+    <!-- 音声を直接渡す場合も、Android の RecognitionService は呼び出し側に
+         RECORD_AUDIO を求める。認識の前に実行時に許可を求める（マイクは開かない）。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
 
