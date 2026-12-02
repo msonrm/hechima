@@ -1,0 +1,703 @@
+package net.msonrm.touchflick
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.text.InputType
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+/**
+ * 雑フリック入力の検証アプリ。
+ *
+ * かな文 → 端末の読み上げ(TextToSpeech)で WAV を作る → 16kHz に変換 → ノイズを混ぜる
+ * → パイプで Android の音声認識(SpeechRecognizer, EXTRA_AUDIO_SOURCE)に渡す。
+ * スピーカーもマイクも使わない。
+ */
+class MainActivity : Activity() {
+
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+
+    /** 読み上げで作った音声（16kHz モノラル、無音の前後余白なし）。 */
+    private var clean: FloatArray? = null
+    private var cleanText: String? = null
+
+    private var recognizer: SpeechRecognizer? = null
+    private var readEnd: ParcelFileDescriptor? = null
+    private var timeout: Runnable? = null
+    private var busy = false
+
+    private lateinit var input: EditText
+    private lateinit var engineGroup: RadioGroup
+    private lateinit var noiseBar: SeekBar
+    private lateinit var noiseLabel: TextView
+    private lateinit var status: TextView
+    private lateinit var log: TextView
+    private val actionButtons = mutableListOf<Button>()
+
+    // ---- ノイズ量 -----------------------------------------------------------
+    // SNR(dB)。null はノイズなし。値が小さいほどノイズが大きい。
+    private val snrSteps: List<Int?> = listOf(null, 30, 25, 20, 15, 10, 5, 0, -5, -10)
+
+    private fun snrLabel(snr: Int?) = if (snr == null) "ノイズなし" else "SNR ${snr} dB"
+
+    // ---- 画面 -----------------------------------------------------------------
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(buildUi())
+        status("読み上げエンジンを準備中…")
+        tts = TextToSpeech(this) { code ->
+            main.post { onTtsInit(code) }
+        }
+    }
+
+    override fun onDestroy() {
+        finishRecognition()
+        tts?.shutdown()
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun dp(v: Int) = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
+    ).roundToInt()
+
+    private fun buildUi(): View {
+        val scroll = ScrollView(this)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+        }
+        scroll.addView(col)
+        // targetSdk 35 は全画面表示になるので、システムバーとキーボードの分だけ余白を足す
+        scroll.setOnApplyWindowInsetsListener { v, insets ->
+            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+
+        fun heading(text: String) = TextView(this).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        }.also { col.addView(it) }
+
+        fun button(text: String, onClick: () -> Unit) = Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            setOnClickListener { onClick() }
+        }
+
+        col.addView(TextView(this).apply {
+            text = "雑フリック検証"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        col.addView(TextView(this).apply {
+            text = "かな文を読み上げ音声にし、ノイズを混ぜて、音声認識に直接渡します。スピーカーとマイクは使いません。"
+            setPadding(0, dp(4), 0, 0)
+        })
+
+        heading("1. かな文")
+        input = EditText(this).apply {
+            setText("きょうはいいてんきですね")
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+        }
+        col.addView(input)
+        val samples = listOf(
+            "きょうはいいてんきですね",
+            "きよおわいいてんきでずね",
+            "あしたのかいぎはじゅうじからです",
+            "あしたにかいきわしゆうしかろてす",
+        )
+        val sampleRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        samples.forEach { s ->
+            sampleRow.addView(button(s) { input.setText(s) }.apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            })
+        }
+        col.addView(sampleRow)
+
+        heading("2. 認識エンジン")
+        engineGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            addView(RadioButton(this@MainActivity).apply {
+                id = ID_CLOUD; text = "標準（通常はGoogleのクラウド認識）"
+            })
+            addView(RadioButton(this@MainActivity).apply {
+                id = ID_ON_DEVICE; text = "端末内（オンデバイス認識）"
+            })
+            this.check(ID_CLOUD)
+        }
+        col.addView(engineGroup)
+        val supportRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        supportRow.addView(button("日本語の対応を確認") { checkSupport() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        supportRow.addView(button("端末内モデルを入れる") { downloadModel() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(supportRow)
+
+        heading("3. ノイズ量")
+        noiseLabel = TextView(this)
+        noiseBar = SeekBar(this).apply {
+            max = snrSteps.size - 1
+            progress = 0
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                    noiseLabel.text = snrLabel(snrSteps[p]) + "（白色雑音。SNRが小さいほどうるさい）"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        }
+        noiseLabel.text = snrLabel(snrSteps[0]) + "（白色雑音。SNRが小さいほどうるさい）"
+        col.addView(noiseLabel)
+        col.addView(noiseBar)
+
+        heading("4. 実行")
+        listOf(
+            button("認識する（読み上げ→ノイズ→認識）") { runOnce() },
+            button("ノイズを変えて全段階で認識") { runSweep() },
+            button("いまのノイズで聴いてみる") { listen() },
+        ).forEach { b ->
+            actionButtons += b
+            col.addView(b)
+        }
+
+        heading("状態")
+        status = TextView(this).apply { setTextIsSelectable(true) }
+        col.addView(status)
+
+        heading("結果")
+        log = TextView(this).apply {
+            setTextIsSelectable(true)
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        }
+        col.addView(log)
+        col.addView(button("結果を消す") { log.text = "" })
+
+        return scroll
+    }
+
+    private fun status(msg: String) {
+        status.text = msg
+    }
+
+    private fun log(line: String) {
+        log.append(line + "\n")
+    }
+
+    private fun setBusy(b: Boolean) {
+        busy = b
+        actionButtons.forEach { it.isEnabled = !b }
+    }
+
+    private fun currentSnr(): Int? = snrSteps[noiseBar.progress]
+
+    private fun onDevice() = engineGroup.checkedRadioButtonId == ID_ON_DEVICE
+
+    // ---- 読み上げ ---------------------------------------------------------------
+
+    private fun onTtsInit(code: Int) {
+        val t = tts ?: return
+        if (code != TextToSpeech.SUCCESS) {
+            status("読み上げエンジンを起動できませんでした（コード $code）。設定の「テキスト読み上げの出力」を確認してください。")
+            return
+        }
+        val lang = t.setLanguage(Locale.JAPAN)
+        if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+            status("読み上げエンジン（${t.defaultEngine}）が日本語に対応していないか、音声データがありません。")
+            return
+        }
+        ttsReady = true
+        status("準備できました。読み上げエンジン: ${t.defaultEngine}")
+    }
+
+    /** かな文を読み上げて 16kHz モノラルの波形にする。キャッシュがあれば使う。 */
+    private fun synthesize(onReady: (FloatArray) -> Unit) {
+        val text = input.text.toString().trim()
+        if (text.isEmpty()) {
+            status("かな文を入れてください。")
+            setBusy(false)
+            return
+        }
+        val cached = clean
+        if (cached != null && cleanText == text) {
+            onReady(cached)
+            return
+        }
+        val t = tts
+        if (t == null || !ttsReady) {
+            status("読み上げエンジンがまだ使えません。")
+            setBusy(false)
+            return
+        }
+        val file = File(cacheDir, "tts.wav")
+        file.delete()
+        val id = "u" + SystemClock.elapsedRealtime()
+        val started = SystemClock.elapsedRealtime()
+        status("読み上げ音声を作成中…")
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId != id) return
+                worker.execute {
+                    try {
+                        val wav = readWav(file)
+                        val mono16k = resample(wav.samples, wav.sampleRate, RATE)
+                        val ms = SystemClock.elapsedRealtime() - started
+                        main.post {
+                            clean = mono16k
+                            cleanText = text
+                            log("読み上げ: ${wav.sampleRate}Hz ${wav.channels}ch ${wav.bits}bit → 16kHz, " +
+                                "%.2f秒, 作成 %dms".format(mono16k.size / RATE.toFloat(), ms))
+                            onReady(mono16k)
+                        }
+                    } catch (e: Exception) {
+                        main.post {
+                            status("読み上げ音声を読めませんでした: ${e.message}")
+                            setBusy(false)
+                        }
+                    }
+                }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                onError(utteranceId, -1)
+            }
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                if (utteranceId != id) return
+                main.post {
+                    status("読み上げ音声の作成に失敗しました（コード $errorCode）。")
+                    setBusy(false)
+                }
+            }
+        })
+        val r = t.synthesizeToFile(text, Bundle(), file, id)
+        if (r != TextToSpeech.SUCCESS) {
+            status("読み上げ音声の作成を開始できませんでした。")
+            setBusy(false)
+        }
+    }
+
+    // ---- ノイズと PCM --------------------------------------------------------------
+
+    /** 前後に余白をつけ、指定 SNR の白色雑音を全体に混ぜて 16bit PCM にする。 */
+    private fun mix(cleanSig: FloatArray, snr: Int?, seed: Int = 1): ByteArray {
+        val head = (RATE * 0.3).toInt()
+        val tail = (RATE * 1.5).toInt()
+        val out = FloatArray(head + cleanSig.size + tail)
+        System.arraycopy(cleanSig, 0, out, head, cleanSig.size)
+        if (snr != null) {
+            var sum = 0.0
+            for (s in cleanSig) sum += s * s
+            val speechRms = sqrt(sum / cleanSig.size.coerceAtLeast(1))
+            val noiseRms = speechRms / 10.0.pow(snr / 20.0)
+            val rnd = Random(seed)
+            for (i in out.indices) out[i] += (gaussian(rnd) * noiseRms).toFloat()
+        }
+        val bb = ByteBuffer.allocate(out.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in out) {
+            val v = (s.coerceIn(-1f, 1f) * 32767f).roundToInt()
+            bb.putShort(v.toShort())
+        }
+        return bb.array()
+    }
+
+    private fun gaussian(r: Random): Double {
+        // Box-Muller
+        val u1 = r.nextDouble().coerceAtLeast(1e-12)
+        val u2 = r.nextDouble()
+        return sqrt(-2.0 * ln(u1)) * cos(2.0 * PI * u2)
+    }
+
+    private fun listen() {
+        if (busy) return
+        setBusy(true)
+        synthesize { sig ->
+            val pcm = mix(sig, currentSnr())
+            status("再生中（${snrLabel(currentSnr())}）")
+            worker.execute {
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAudioFormat(AudioFormat.Builder()
+                        .setSampleRate(RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(pcm.size)
+                    .build()
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                Thread.sleep(pcm.size / 2 * 1000L / RATE + 200)
+                track.release()
+                main.post {
+                    status("再生しました。")
+                    setBusy(false)
+                }
+            }
+        }
+    }
+
+    // ---- 認識 ---------------------------------------------------------------------
+
+    private data class Outcome(val snr: Int?, val text: String, val ms: Long)
+
+    private fun runOnce() {
+        if (busy) return
+        setBusy(true)
+        synthesize { sig ->
+            val snr = currentSnr()
+            recognize(sig, snr) { o ->
+                status("完了しました。")
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun runSweep() {
+        if (busy) return
+        setBusy(true)
+        synthesize { sig ->
+            val results = mutableListOf<Outcome>()
+            fun step(i: Int) {
+                if (i >= snrSteps.size) {
+                    log("―― 全段階のまとめ（${engineName()}）")
+                    log("入力: ${cleanText}")
+                    results.forEach { log("%-10s %s".format(snrLabel(it.snr), it.text)) }
+                    status("全段階の認識が終わりました。")
+                    setBusy(false)
+                    return
+                }
+                recognize(sig, snrSteps[i]) { o ->
+                    results += o
+                    // 認識エンジンを続けて呼ぶと BUSY になることがあるので少し待つ
+                    main.postDelayed({ step(i + 1) }, 600)
+                }
+            }
+            step(0)
+        }
+    }
+
+    private fun engineName() = if (onDevice()) "端末内" else "標準"
+
+    private fun newRecognizer(): SpeechRecognizer? {
+        return if (onDevice()) {
+            if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                status("この端末では端末内認識が使えません。")
+                null
+            } else SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        } else {
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                status("音声認識サービスが見つかりません。")
+                null
+            } else SpeechRecognizer.createSpeechRecognizer(this)
+        }
+    }
+
+    private fun recognize(sig: FloatArray, snr: Int?, done: (Outcome) -> Unit) {
+        finishRecognition()
+        val rec = newRecognizer()
+        if (rec == null) {
+            done(Outcome(snr, "（認識エンジンなし）", 0))
+            return
+        }
+        recognizer = rec
+        val pcm = mix(sig, snr)
+        val pipe = ParcelFileDescriptor.createPipe()
+        readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        val started = SystemClock.elapsedRealtime()
+        var finished = false
+        var audioRead = false
+
+        fun finish(text: String, line: String) {
+            if (finished) return
+            finished = true
+            val ms = SystemClock.elapsedRealtime() - started
+            log("[${engineName()} ${snrLabel(snr)}] $line（${ms}ms）")
+            finishRecognition()
+            done(Outcome(snr, text, ms))
+        }
+
+        rec.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                status("認識中…（${engineName()}、${snrLabel(snr)}）")
+            }
+            override fun onBeginningOfSpeech() { audioRead = true }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+
+            override fun onError(error: Int) {
+                val name = errorName(error)
+                val hint = when (error) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        " マイクの許可を求められました。認識エンジンが音声入力を使わず、マイクに切り替えた可能性があります。"
+                    SpeechRecognizer.ERROR_NO_MATCH ->
+                        " 何も聞き取れませんでした。"
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                        " 日本語が使えません。端末内なら「端末内モデルを入れる」を試してください。"
+                    else -> ""
+                }
+                finish("（$name）", "エラー: $name.$hint")
+            }
+
+            override fun onResults(results: Bundle?) {
+                val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                val conf = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                if (list.isEmpty()) {
+                    finish("（空）", "結果が空でした")
+                    return
+                }
+                val lines = list.mapIndexed { i, s ->
+                    val c = conf?.getOrNull(i)?.let { " (%.2f)".format(it) } ?: ""
+                    "  ${i + 1}. $s$c"
+                }.joinToString("\n")
+                finish(list[0], "結果\n$lines")
+            }
+        })
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+        }
+        rec.startListening(intent)
+
+        // 音声を書き込む。相手が読まないと書き込みが止まるので、専用のスレッドにする
+        // （認識エンジンが読み口を閉じれば例外で抜ける）。
+        Thread {
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { os ->
+                    var off = 0
+                    val chunk = RATE / 10 * 2 // 100ms ぶん
+                    while (off < pcm.size) {
+                        val n = minOf(chunk, pcm.size - off)
+                        os.write(pcm, off, n)
+                        off += n
+                    }
+                }
+            } catch (e: IOException) {
+                // 認識が先に終わって読み口が閉じられた
+            }
+        }.apply { isDaemon = true; start() }
+
+        val t = Runnable { finish("（時間切れ）", "20秒たっても結果が出ませんでした" +
+            if (!audioRead) "。音声入力が読まれていない可能性があります。" else "") }
+        timeout = t
+        main.postDelayed(t, 20_000)
+    }
+
+    private fun finishRecognition() {
+        timeout?.let { main.removeCallbacks(it) }
+        timeout = null
+        recognizer?.let {
+            it.cancel()
+            it.destroy()
+        }
+        recognizer = null
+        try { readEnd?.close() } catch (_: IOException) {}
+        readEnd = null
+    }
+
+    // ---- 対応確認とモデル -----------------------------------------------------------
+
+    private fun checkSupport() {
+        if (busy) return
+        val rec = newRecognizer() ?: return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+        }
+        status("日本語の対応を確認中…")
+        rec.checkRecognitionSupport(intent, mainExecutor, object : RecognitionSupportCallback {
+            override fun onSupportResult(s: RecognitionSupport) {
+                fun has(l: List<String>) = l.any { it.startsWith("ja") }
+                log("[${engineName()}] 日本語: " +
+                    "端末内に導入済み=${has(s.installedOnDeviceLanguages)}, " +
+                    "導入待ち=${has(s.pendingOnDeviceLanguages)}, " +
+                    "端末内で対応=${has(s.supportedOnDeviceLanguages)}, " +
+                    "オンライン対応=${has(s.onlineLanguages)}")
+                status("確認しました。")
+                rec.destroy()
+            }
+            override fun onError(error: Int) {
+                log("[${engineName()}] 対応確認エラー: ${errorName(error)}")
+                status("確認できませんでした。")
+                rec.destroy()
+            }
+        })
+    }
+
+    private fun downloadModel() {
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            status("この端末では端末内認識が使えません。")
+            return
+        }
+        val rec = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+        }
+        rec.triggerModelDownload(intent)
+        status("日本語の端末内モデルのダウンロードを依頼しました。しばらくして「日本語の対応を確認」で確かめてください。")
+        main.postDelayed({ rec.destroy() }, 3000)
+    }
+
+    @Suppress("unused")
+    private fun hasMicPermission() =
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun errorName(e: Int) = when (e) {
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "NETWORK_TIMEOUT"
+        SpeechRecognizer.ERROR_NETWORK -> "NETWORK"
+        SpeechRecognizer.ERROR_AUDIO -> "AUDIO"
+        SpeechRecognizer.ERROR_SERVER -> "SERVER"
+        SpeechRecognizer.ERROR_CLIENT -> "CLIENT"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "SPEECH_TIMEOUT"
+        SpeechRecognizer.ERROR_NO_MATCH -> "NO_MATCH"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "RECOGNIZER_BUSY"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "INSUFFICIENT_PERMISSIONS"
+        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "TOO_MANY_REQUESTS"
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "SERVER_DISCONNECTED"
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "LANGUAGE_NOT_SUPPORTED"
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "LANGUAGE_UNAVAILABLE"
+        SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT -> "CANNOT_CHECK_SUPPORT"
+        else -> "エラー$e"
+    }
+
+    companion object {
+        const val RATE = 16000
+        const val ID_CLOUD = 1001
+        const val ID_ON_DEVICE = 1002
+    }
+}
+
+// ---- WAV 読み込みとリサンプル --------------------------------------------------------
+
+class Wav(val samples: FloatArray, val sampleRate: Int, val channels: Int, val bits: Int)
+
+/** PCM 16bit の WAV を読み、モノラルの float 波形にする。 */
+fun readWav(file: File): Wav {
+    val bytes = file.readBytes()
+    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    require(bytes.size > 12 && String(bytes, 0, 4) == "RIFF" && String(bytes, 8, 4) == "WAVE") { "WAVではありません" }
+    var pos = 12
+    var rate = 0
+    var ch = 0
+    var bits = 0
+    var fmtTag = 0
+    var dataOff = -1
+    var dataLen = 0
+    while (pos + 8 <= bytes.size) {
+        val id = String(bytes, pos, 4)
+        val len = bb.getInt(pos + 4)
+        val body = pos + 8
+        when (id) {
+            "fmt " -> {
+                fmtTag = bb.getShort(body).toInt() and 0xffff
+                ch = bb.getShort(body + 2).toInt()
+                rate = bb.getInt(body + 4)
+                bits = bb.getShort(body + 14).toInt()
+            }
+            "data" -> {
+                dataOff = body
+                // 書き込み途中のヘッダで長さが 0 や過大になっている場合に備える
+                dataLen = if (len <= 0 || body + len > bytes.size) bytes.size - body else len
+            }
+        }
+        if (dataOff >= 0) break
+        pos = body + len + (len and 1)
+    }
+    require(dataOff >= 0 && rate > 0) { "WAVの中身が見つかりません" }
+    require(fmtTag == 1 && bits == 16) { "16bit PCM 以外の形式です（形式 $fmtTag, ${bits}bit）" }
+    val frames = dataLen / (2 * ch)
+    val out = FloatArray(frames)
+    for (i in 0 until frames) {
+        var acc = 0f
+        for (c in 0 until ch) acc += bb.getShort(dataOff + (i * ch + c) * 2) / 32768f
+        out[i] = acc / ch
+    }
+    return Wav(out, rate, ch, bits)
+}
+
+/** 線形補間で簡易リサンプル（下げるときは移動平均で軽く帯域を落とす）。 */
+fun resample(src: FloatArray, from: Int, to: Int): FloatArray {
+    if (from == to) return src
+    val input = if (from > to) {
+        val w = (from.toDouble() / to).roundToInt().coerceAtLeast(1)
+        if (w <= 1) src else FloatArray(src.size) { i ->
+            var s = 0f
+            var n = 0
+            for (k in (i - w / 2) until (i - w / 2 + w)) {
+                if (k in src.indices) { s += src[k]; n++ }
+            }
+            if (n == 0) 0f else s / n
+        }
+    } else src
+    val outLen = (input.size.toLong() * to / from).toInt()
+    val ratio = from.toDouble() / to
+    return FloatArray(outLen) { i ->
+        val x = i * ratio
+        val i0 = x.toInt()
+        val f = (x - i0).toFloat()
+        val a = input.getOrElse(i0) { 0f }
+        val b = input.getOrElse(i0 + 1) { a }
+        a + (b - a) * f
+    }
+}
