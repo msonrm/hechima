@@ -155,8 +155,40 @@ class MainActivity : Activity() {
             setText("きょうはいいてんきですね")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
+            // 下のフリック盤で打つので、端末のキーボードは出さない
+            showSoftInputOnFocus = false
         }
         col.addView(input)
+
+        // 清音だけのフリック盤。左下は直前の字を拗音にする（か→きゃ、そ→しょ）。
+        col.addView(TextView(this).apply {
+            text = "清音だけのフリック盤。濁点・小さい字・ー・っ はありません。" +
+                "左下の「拗音化」は直前の字を変えます（か→きゃ、く→きゅ、こ→きょ）。" +
+                "伸ばす音は母音で（こおひい）、っ は抜いて（ちょと）打ちます。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        col.addView(FlickPad(this,
+            onKana = { k -> insertKana(k) },
+            onYoon = { yoonize() },
+            onBackspace = { backspace() },
+        ), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val padRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val padRecognize = button("認識する") { runOnce() }
+        val padSweep = button("全段階で認識") { runSweep() }
+        actionButtons += padRecognize
+        actionButtons += padSweep
+        padRow.addView(padRecognize, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        padRow.addView(padSweep, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        padRow.addView(button("全部消す") { input.setText("") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(padRow)
+
+        col.addView(TextView(this).apply {
+            text = "例文"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(8), 0, 0)
+        })
         // 見ないで打ったときに起きそうな打ち間違えの例。
         // 隣のキー: 同じ向きのまま隣のキーに滑る（き→し、て→ね）。
         // 向き違い: 同じキーで弾く向きを間違える（は→ひ、き→け）。
@@ -169,10 +201,14 @@ class MainActivity : Activity() {
             "ぜんぶ混ぜ" to "きよおわいいねんけでずね",
             "正しい" to "あしたのかいぎはじゅうじからです",
             "ぜんぶ混ぜ" to "あしたにかいきわしゆうしかろてす",
+            // フリック盤で打てる形（清音だけ、長音は母音、っ は抜く）
+            "長音を母音で" to "こおひいをのみにいこう",
+            "っ抜き＋清音" to "ちょとまてくたさい",
+            "っ抜き（実在語）＋清音" to "さきかいきかおわりました",
         )
         val sampleRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         samples.forEach { (kind, s) ->
-            sampleRow.addView(button("$kind: $s") { input.setText(s) }.apply {
+            sampleRow.addView(button("$kind: $s") { input.setText(s); input.setSelection(s.length) }.apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 isAllCaps = false
             })
@@ -256,6 +292,38 @@ class MainActivity : Activity() {
 
     private fun log(line: String) {
         log.append(line + "\n")
+    }
+
+    // ---- フリック盤からの入力 -------------------------------------------------
+
+    /** カーソル位置。どこにもなければ末尾。 */
+    private fun cursor(): Pair<Int, Int> {
+        val n = input.text.length
+        val a = input.selectionStart
+        val b = input.selectionEnd
+        if (a < 0 || b < 0) return n to n
+        return minOf(a, b) to maxOf(a, b)
+    }
+
+    private fun insertKana(k: String) {
+        val (start, end) = cursor()
+        input.text.replace(start, end, k)
+    }
+
+    /** 直前の字を拗音にする（か→きゃ）。変えられない字なら何もしない。 */
+    private fun yoonize() {
+        val t = input.text
+        val (pos, _) = cursor()
+        if (pos <= 0) return
+        val y = toYoon(t[pos - 1]) ?: return
+        t.replace(pos - 1, pos, y)
+    }
+
+    private fun backspace() {
+        val t = input.text
+        val (start, end) = cursor()
+        if (start != end) t.delete(start, end)
+        else if (start > 0) t.delete(start - 1, start)
     }
 
     private fun setBusy(b: Boolean) {
