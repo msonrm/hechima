@@ -2,6 +2,7 @@ package net.msonrm.touchflick
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -43,6 +44,12 @@ class FlickPad(
             Action("拗音化", "ゃゅょ") { onYoon() }, Kana("わをん  "), Action("消す", "⌫") { onBackspace() },
         )
         keys.forEach { addView(keyView(it)) }
+    }
+
+    // 端の「戻る」ジェスチャーに左右のフリックを取られないよう、盤の上では無効にする
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
     }
 
     private sealed interface Key
@@ -87,6 +94,8 @@ class FlickPad(
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             downX = e.rawX; downY = e.rawY
+                            // 盤に触れている間は、外側のスクロールに指の動きを取られないようにする
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
                             background = keyBackground(true)
                             true
                         }
@@ -118,7 +127,11 @@ class FlickPad(
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setOnTouchListener { v, e ->
                     when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> { background = keyBackground(true); true }
+                        MotionEvent.ACTION_DOWN -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            background = keyBackground(true)
+                            true
+                        }
                         MotionEvent.ACTION_UP -> {
                             background = keyBackground(false)
                             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
