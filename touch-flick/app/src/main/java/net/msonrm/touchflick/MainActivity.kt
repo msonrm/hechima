@@ -25,6 +25,7 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -260,7 +261,18 @@ class MainActivity : Activity() {
     private fun setBusy(b: Boolean) {
         busy = b
         actionButtons.forEach { it.isEnabled = !b }
+        // 全段階の認識は40秒ほどかかる。途中で画面が消えるとアプリが裏に回り、
+        // マイクの許可が効かなくなって INSUFFICIENT_PERMISSIONS になるので、作業中は画面をつけておく。
+        if (b) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+
+    private var inFront = false
+    override fun onResume() { super.onResume(); inFront = true }
+    override fun onPause() { inFront = false; super.onPause() }
+
+    private fun micGranted() =
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun currentSnr(): Int? = snrSteps[noiseBar.progress]
 
@@ -434,6 +446,7 @@ class MainActivity : Activity() {
         setBusy(true)
         synthesize { sig ->
             val results = mutableListOf<Outcome>()
+            var retried = -1
             fun step(i: Int) {
                 if (i >= snrSteps.size) {
                     log("―― 全段階のまとめ（${engineName()}）")
@@ -444,6 +457,13 @@ class MainActivity : Activity() {
                     return
                 }
                 recognize(sig, snrSteps[i]) { o ->
+                    // 許可はあるのに INSUFFICIENT_PERMISSIONS なら、一度だけ待ってやり直す
+                    if (o.text == "（INSUFFICIENT_PERMISSIONS）" && micGranted() && retried != i) {
+                        retried = i
+                        log("    → 許可はあるので、1秒待ってこの段をやり直します。")
+                        main.postDelayed({ step(i) }, 1000)
+                        return@recognize
+                    }
                     results += o
                     // 認識エンジンを続けて呼ぶと BUSY になることがあるので少し待つ
                     main.postDelayed({ step(i + 1) }, 600)
@@ -586,7 +606,8 @@ class MainActivity : Activity() {
                 val name = errorName(error)
                 val hint = when (error) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        " マイクの許可が要ります。設定でこのアプリにマイクを許可してください。"
+                        " マイクの許可が要ります（いま: 許可=${if (micGranted()) "あり" else "なし"}、" +
+                            "画面の前面=${if (inFront) "はい" else "いいえ"}）。"
                     SpeechRecognizer.ERROR_NO_MATCH ->
                         " 何も聞き取れませんでした。"
                     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
