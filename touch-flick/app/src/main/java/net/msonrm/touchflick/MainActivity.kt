@@ -156,16 +156,24 @@ class MainActivity : Activity() {
             minLines = 2
         }
         col.addView(input)
+        // 見ないで打ったときに起きそうな打ち間違えの例。
+        // 隣のキー: 同じ向きのまま隣のキーに滑る（き→し、て→ね）。
+        // 向き違い: 同じキーで弾く向きを間違える（は→ひ、き→け）。
+        // 濁点・小書き抜け: ゛や小書きのキーを押し忘れる（ょ→よ、で→て）。
         val samples = listOf(
-            "きょうはいいてんきですね",
-            "きよおわいいてんきでずね",
-            "あしたのかいぎはじゅうじからです",
-            "あしたにかいきわしゆうしかろてす",
+            "正しい" to "きょうはいいてんきですね",
+            "隣のキー" to "しょうはいいねんきですね",
+            "向き違い" to "きょうひいいてんけですね",
+            "濁点・小書き抜け" to "きようはいいてんきてすね",
+            "ぜんぶ混ぜ" to "きよおわいいねんけでずね",
+            "正しい" to "あしたのかいぎはじゅうじからです",
+            "ぜんぶ混ぜ" to "あしたにかいきわしゆうしかろてす",
         )
         val sampleRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        samples.forEach { s ->
-            sampleRow.addView(button(s) { input.setText(s) }.apply {
+        samples.forEach { (kind, s) ->
+            sampleRow.addView(button("$kind: $s") { input.setText(s) }.apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                isAllCaps = false
             })
         }
         col.addView(sampleRow)
