@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  *
  * 濁点・半濁点・小書き・長音・促音のキーはない。左下は「濁点・っ・拗音」キーで、
  * 直前の字を変える。
- * - タップ: 濁点 → 半濁点 → 元（は→ば→ぱ→は、か→が→か）
+ * - タップ: 濁点 → 半濁点 → 元（は→ば→ぱ→は、か→が→か）。あ行・や行は小書き⇔元、う→ぅ→ゔ→う
  * - 上か下へフリック: 「っ」を付ける（跳ねる）
  * - 左か右へフリック: 拗音にする（か→きゃ、く→きゅ、こ→きょ）
  * 重ねられる（さ→タップ→ざ→横→じゃ→縦→じゃっ）。同じフリックをもう一度しても戻さない。
@@ -249,11 +249,23 @@ private fun withLevel(plain: Char, level: Int): Char? = when (level) {
 private fun isKana(c: Char) = c in 'ぁ'..'ゖ' && c != 'っ' && c != 'ん' &&
     c !in "ぁぃぅぇぉゃゅょゎゕゖ"
 
+/** あ行・や行のタップ: 小書き⇔元。う だけは う→ぅ→ゔ→う と一周（外来音用）。 */
+private val SMALL_CYCLE: Map<Char, Char> = mapOf(
+    'あ' to 'ぁ', 'ぁ' to 'あ', 'い' to 'ぃ', 'ぃ' to 'い',
+    'う' to 'ぅ', 'ぅ' to 'ゔ', 'ゔ' to 'う',
+    'え' to 'ぇ', 'ぇ' to 'え', 'お' to 'ぉ', 'ぉ' to 'お',
+    'や' to 'ゃ', 'ゃ' to 'や', 'ゆ' to 'ゅ', 'ゅ' to 'ゆ', 'よ' to 'ょ', 'ょ' to 'よ',
+)
+
+/** 拗音の頭になれる い段の字（濁点・半濁点つきも含む）。 */
+private fun isYoonHead(c: Char) = plainOf(c) in "きしちにひみり"
+
 /**
  * 左下キー。カーソルの前の文字列の最後の一音（例: か、きゃ、じゃっ）を見て、
  * 末尾から何字を何に置き換えるかを返す。変えないときは null。
  *
- * - DAKUTEN: 頭の字を 清音 → 濁点 → 半濁点 → 清音 と回す（半濁点のない字は 清音⇄濁点）
+ * - DAKUTEN: 頭の字を 清音 → 濁点 → 半濁点 → 清音 と回す（半濁点のない字は 清音⇄濁点）。
+ *   あ行・や行は 小書き⇔元（ふ→あ→タップ で ふぁ）。う は う→ぅ→ゔ→う。
  * - SOKUON: 「っ」を付ける。もう付いていれば何もしない
  * - YOON: か→きゃ のように拗音にする。濁点は保つ（ざ→じゃ、ぱ→ぴゃ）。もう拗音なら何もしない
  */
@@ -265,9 +277,9 @@ fun applyMod(before: CharSequence, op: ModOp): Pair<Int, String>? {
     // 最後の一音の頭の字と、拗音の小書き（なければ null）
     val start: Int
     val small: Char?
-    if (end >= 2 && before[end - 1] in "ゃゅょ" && isKana(before[end - 2])) {
+    if (end >= 2 && before[end - 1] in "ゃゅょ" && isYoonHead(before[end - 2])) {
         start = end - 2; small = before[end - 1]
-    } else if (end >= 1 && isKana(before[end - 1])) {
+    } else if (end >= 1 && (isKana(before[end - 1]) || before[end - 1] in SMALL_CYCLE)) {
         start = end - 1; small = null
     } else return null
     val head = before[start]
@@ -279,6 +291,7 @@ fun applyMod(before: CharSequence, op: ModOp): Pair<Int, String>? {
 
     val result = when (op) {
         ModOp.DAKUTEN -> {
+            if (small == null) SMALL_CYCLE[head]?.let { return tailLen to build(it, null, sokuon) }
             val plain = plainOf(head)
             val next = (levelOf(head) + 1..levelOf(head) + 3)
                 .map { it % 3 }
