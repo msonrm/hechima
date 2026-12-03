@@ -54,3 +54,13 @@ fun writePaced(os: java.io.OutputStream, pcm: ByteArray, rate: Int, feed: Float,
     }
     os.flush()
 }
+
+/**
+ * 読み上げに渡す直前に、ひらがなをカタカナにする（ゔ→ヴ も）。
+ * ひらがなのままだと「そふと」の ふ が無声化して聞こえず「相当」になったりする。
+ * カタカナなら外来語は字のとおり読まれるが、助詞の は・へ も字のとおり（ハ・ヘ）読まれるので、
+ * 助詞は音で打つ（きょうわ、がっこうえ）。を はそのままでよい（オと読まれる）。
+ */
+fun toKatakana(s: CharSequence): String = buildString(s.length) {
+    for (c in s) append(if (c in '\u3041'..'\u3096') c + 0x60 else c)
+}

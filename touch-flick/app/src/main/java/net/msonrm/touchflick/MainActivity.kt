@@ -180,7 +180,7 @@ class MainActivity : Activity() {
 
         heading("1. かな文")
         input = EditText(this).apply {
-            setText("きょうはいいてんきですね")
+            setText("きょうわいいてんきですね")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 2
             // 下のフリック盤で打つので、端末のキーボードは出さない
@@ -221,17 +221,19 @@ class MainActivity : Activity() {
         })
         // 見ないで打ったときに起きそうな打ち間違えの例。
         // 隣のキー: 同じ向きのまま隣のキーに滑る（き→し、て→ね）。
-        // 向き違い: 同じキーで弾く向きを間違える（は→ひ、き→け）。
+        // 向き違い: 同じキーで弾く向きを間違える（わ→を、き→け）。
+        // 読み上げはカタカナにして渡すので、助詞の は・へ は音で打つ（きょうわ）。
         // 濁点・小書き抜け: ゛や小書きのキーを押し忘れる（ょ→よ、で→て）。
         val samples = listOf(
-            "正しい" to "きょうはいいてんきですね",
-            "隣のキー" to "しょうはいいねんきですね",
-            "向き違い" to "きょうひいいてんけですね",
-            "濁点・小書き抜け" to "きようはいいてんきてすね",
+            "正しい" to "きょうわいいてんきですね",
+            "隣のキー" to "しょうわいいねんきですね",
+            "向き違い" to "きょうをいいてんけですね",
+            "濁点・小書き抜け" to "きようわいいてんきてすね",
             "ぜんぶ混ぜ" to "きよおわいいねんけでずね",
-            "正しい" to "あしたのかいぎはじゅうじからです",
+            "正しい" to "あしたのかいぎわじゅうじからです",
             "ぜんぶ混ぜ" to "あしたにかいきわしゆうしかろてす",
             // フリック盤で打てる形（清音だけ、長音は母音、っ は抜く）
+            "外来語" to "そふとをつくりました",
             "長音を母音で" to "こおひいをのみにいこう",
             "っ抜き＋清音" to "ちょとまてくたさい",
             "っ抜き（実在語）＋清音" to "さきかいきかおわりました",
@@ -456,7 +458,7 @@ class MainActivity : Activity() {
                             cleanText = text
                             cleanRate = rate
                             cleanMs = ms
-                            log("読み上げ(${SpeedPrefs.rateLabel(rate)}): ${wav.sampleRate}Hz ${wav.channels}ch ${wav.bits}bit → 16kHz, " +
+                            log("読み上げ(${SpeedPrefs.rateLabel(rate)})「${toKatakana(text)}」: ${wav.sampleRate}Hz ${wav.channels}ch ${wav.bits}bit → 16kHz, " +
                                 "%.2f秒, 作成 %dms".format(mono16k.size / RATE.toFloat(), ms))
                             onReady(mono16k, ms)
                         }
@@ -480,7 +482,8 @@ class MainActivity : Activity() {
                 }
             }
         })
-        val r = t.synthesizeToFile(text, Bundle(), file, id)
+        // ひらがなのままだと無声化などで崩れるので、カタカナにして読ませる
+        val r = t.synthesizeToFile(toKatakana(text), Bundle(), file, id)
         if (r != TextToSpeech.SUCCESS) {
             status("読み上げ音声の作成を開始できませんでした。")
             setBusy(false)

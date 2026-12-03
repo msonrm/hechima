@@ -117,7 +117,7 @@ class KanaSpeech(private val context: Context) {
                 main.post { done(null, "読み上げに失敗しました（$errorCode）") }
             }
         })
-        if (t.synthesizeToFile(kana, Bundle(), file, id) != TextToSpeech.SUCCESS) {
+        if (t.synthesizeToFile(toKatakana(kana), Bundle(), file, id) != TextToSpeech.SUCCESS) {
             done(null, "読み上げを開始できません")
         }
     }
