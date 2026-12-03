@@ -160,17 +160,18 @@ class MainActivity : Activity() {
         }
         col.addView(input)
 
-        // 清音だけのフリック盤。左下は直前の字を拗音にする（か→きゃ、そ→しょ）。
+        // 清音だけのフリック盤。左下は直前の字に 濁点・っ・拗音 を付ける。
         col.addView(TextView(this).apply {
-            text = "清音だけのフリック盤。濁点・小さい字・ー・っ はありません。" +
-                "左下は押すたびに直前の字を順に変えます（か→かっ→きゃ→きゃっ→か、き→きっ→き）。" +
+            text = "清音だけのフリック盤。左下のキーで直前の字を変えます。" +
+                "タップで濁点→半濁点→元（は→ば→ぱ→は）、上か下へフリックで「っ」、" +
+                "左か右へフリックで拗音（か→きゃ）。重ねられます（さ→タップ→横→じゃ）。" +
                 "伸ばす音は母音で打ちます（こおひい）。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(8), 0, dp(4))
         })
         col.addView(FlickPad(this,
             onKana = { k -> insertKana(k) },
-            onYoon = { yoonize() },
+            onMod = { op -> modify(op) },
             onBackspace = { backspace() },
         ), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val padRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -310,11 +311,11 @@ class MainActivity : Activity() {
         input.text.replace(start, end, k)
     }
 
-    /** 左下キー。直前の字を順に変える（か→かっ→きゃ→きゃっ→か）。変えられなければ何もしない。 */
-    private fun yoonize() {
+    /** 左下キー。直前の字に 濁点・っ・拗音 を付ける。変えられなければ何もしない。 */
+    private fun modify(op: ModOp) {
         val t = input.text
         val (pos, _) = cursor()
-        val (len, rep) = cycleSmall(t.subSequence(0, pos)) ?: return
+        val (len, rep) = applyMod(t.subSequence(0, pos), op) ?: return
         t.replace(pos - len, pos, rep)
     }
 
