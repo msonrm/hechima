@@ -182,6 +182,7 @@ class FlickImeService : InputMethodService() {
         }
         val sp = speech ?: return
         val kana = buffer.toString()
+        val started = android.os.SystemClock.elapsedRealtime()
         busy = true
         expand(false)
         refresh()
@@ -191,7 +192,9 @@ class FlickImeService : InputMethodService() {
             val ic = currentInputConnection
             if (text != null) {
                 ic?.commitText(text, 1)
-                note = null
+                val sec = (android.os.SystemClock.elapsedRealtime() - started) / 1000f
+                note = "%.1f秒で入力（%s・%s送り）".format(
+                    sec, SpeedPrefs.rateLabel(SpeedPrefs.rate(this)), SpeedPrefs.feedLabel(SpeedPrefs.feed(this)))
             } else {
                 // 認識できなければ、かなのまま入れる
                 ic?.commitText(kana, 1)

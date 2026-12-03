@@ -71,6 +71,8 @@ class MainActivity : Activity() {
     /** 読み上げで作った音声（16kHz モノラル、無音の前後余白なし）。 */
     private var clean: FloatArray? = null
     private var cleanText: String? = null
+    private var cleanRate: Float? = null
+    private var cleanMs: Long = 0
 
     private var recognizer: SpeechRecognizer? = null
     private var readEnd: ParcelFileDescriptor? = null
@@ -81,7 +83,6 @@ class MainActivity : Activity() {
     private lateinit var engineGroup: RadioGroup
     private lateinit var noiseBar: SeekBar
     private lateinit var noiseLabel: TextView
-    private lateinit var realtime: CheckBox
     private lateinit var verbose: CheckBox
     private lateinit var status: TextView
     private lateinit var log: TextView
@@ -278,12 +279,37 @@ class MainActivity : Activity() {
         col.addView(noiseLabel)
         col.addView(noiseBar)
 
-        heading("4. 実行")
-        realtime = CheckBox(this).apply {
-            text = "実時間の速さで送る（マイクと同じ速さ。外すと一気に送る）"
-            isChecked = true
+        heading("4. 速さ（IME にも効く）")
+        col.addView(TextView(this).apply {
+            text = "読み上げを速くする・音声を実時間より速く送る・末尾の無音を詰める、で認識を速くできるか試します。" +
+                "ここで選んだ値は IME の確定にも使います。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        })
+        fun choice(title: String, options: List<Float>, label: (Float) -> String, current: Float, pick: (Float) -> Unit) {
+            col.addView(TextView(this).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(0, dp(6), 0, 0)
+            })
+            val g = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+            options.forEachIndexed { i, v ->
+                g.addView(RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = label(v)
+                    isChecked = v == current
+                    setOnCheckedChangeListener { _, on -> if (on) pick(v) }
+                })
+            }
+            col.addView(g)
         }
-        col.addView(realtime)
+        choice("読み上げ速度", SpeedPrefs.RATES, SpeedPrefs::rateLabel, SpeedPrefs.rate(this)) { SpeedPrefs.setRate(this, it) }
+        choice("送る速さ（実時間＝マイクと同じ）", SpeedPrefs.FEEDS, SpeedPrefs::feedLabel, SpeedPrefs.feed(this)) { SpeedPrefs.setFeed(this, it) }
+        choice("末尾の無音（終わりの判定を待つ分）", SpeedPrefs.TAILS, SpeedPrefs::tailLabel, SpeedPrefs.tail(this)) { SpeedPrefs.setTail(this, it) }
+        val compare = button("速さの組み合わせを比べる（読み上げ4×送り4、ノイズなし）") { runCompare() }
+        actionButtons += compare
+        col.addView(compare)
+
+        heading("5. 実行")
         verbose = CheckBox(this).apply {
             text = "経過を詳しく記録する"
             isChecked = true
@@ -392,7 +418,7 @@ class MainActivity : Activity() {
     }
 
     /** かな文を読み上げて 16kHz モノラルの波形にする。キャッシュがあれば使う。 */
-    private fun synthesize(onReady: (FloatArray) -> Unit) {
+    private fun synthesize(rate: Float = SpeedPrefs.rate(this), onReady: (FloatArray, Long) -> Unit) {
         val text = input.text.toString().trim()
         if (text.isEmpty()) {
             status("かな文を入れてください。")
@@ -400,8 +426,8 @@ class MainActivity : Activity() {
             return
         }
         val cached = clean
-        if (cached != null && cleanText == text) {
-            onReady(cached)
+        if (cached != null && cleanText == text && cleanRate == rate) {
+            onReady(cached, cleanMs)
             return
         }
         val t = tts
@@ -414,7 +440,8 @@ class MainActivity : Activity() {
         file.delete()
         val id = "u" + SystemClock.elapsedRealtime()
         val started = SystemClock.elapsedRealtime()
-        status("読み上げ音声を作成中…")
+        status("読み上げ音声を作成中…（${SpeedPrefs.rateLabel(rate)}）")
+        t.setSpeechRate(rate)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
@@ -427,9 +454,11 @@ class MainActivity : Activity() {
                         main.post {
                             clean = mono16k
                             cleanText = text
-                            log("読み上げ: ${wav.sampleRate}Hz ${wav.channels}ch ${wav.bits}bit → 16kHz, " +
+                            cleanRate = rate
+                            cleanMs = ms
+                            log("読み上げ(${SpeedPrefs.rateLabel(rate)}): ${wav.sampleRate}Hz ${wav.channels}ch ${wav.bits}bit → 16kHz, " +
                                 "%.2f秒, 作成 %dms".format(mono16k.size / RATE.toFloat(), ms))
-                            onReady(mono16k)
+                            onReady(mono16k, ms)
                         }
                     } catch (e: Exception) {
                         main.post {
@@ -461,9 +490,9 @@ class MainActivity : Activity() {
     // ---- ノイズと PCM --------------------------------------------------------------
 
     /** 前後に余白をつけ、指定 SNR の白色雑音を全体に混ぜて 16bit PCM にする。 */
-    private fun mix(cleanSig: FloatArray, snr: Int?, seed: Int = 1): ByteArray {
+    private fun mix(cleanSig: FloatArray, snr: Int?, seed: Int = 1, tailSec: Float = SpeedPrefs.tail(this)): ByteArray {
         val head = (RATE * 0.3).toInt()
-        val tail = (RATE * 1.5).toInt()
+        val tail = (RATE * tailSec).toInt()
         val out = FloatArray(head + cleanSig.size + tail)
         System.arraycopy(cleanSig, 0, out, head, cleanSig.size)
         if (snr != null) {
@@ -492,7 +521,7 @@ class MainActivity : Activity() {
     private fun listen() {
         if (busy) return
         setBusy(true)
-        synthesize { sig ->
+        synthesize { sig, _ ->
             val pcm = mix(sig, currentSnr())
             status("再生中（${snrLabel(currentSnr())}）")
             worker.execute {
@@ -527,7 +556,7 @@ class MainActivity : Activity() {
         if (busy) return
         if (!ensureMic { runOnce() }) return
         setBusy(true)
-        synthesize { sig ->
+        synthesize { sig, _ ->
             val snr = currentSnr()
             recognize(sig, snr) { o ->
                 status("完了しました。")
@@ -540,7 +569,7 @@ class MainActivity : Activity() {
         if (busy) return
         if (!ensureMic { runSweep() }) return
         setBusy(true)
-        synthesize { sig ->
+        synthesize { sig, _ ->
             val results = mutableListOf<Outcome>()
             var retried = -1
             fun step(i: Int) {
@@ -567,6 +596,62 @@ class MainActivity : Activity() {
             }
             step(0)
         }
+    }
+
+    /**
+     * 読み上げ速度×送る速さの組み合わせを順に試し、かかった時間と結果を並べる。
+     * ノイズなし、末尾の無音は選んでいる値。
+     */
+    private fun runCompare() {
+        if (busy) return
+        if (!ensureMic { runCompare() }) return
+        setBusy(true)
+        data class Row(val rate: Float, val feed: Float, val synthMs: Long, val recMs: Long, val text: String)
+        val rows = mutableListOf<Row>()
+        val rates = SpeedPrefs.RATES
+        val feeds = SpeedPrefs.FEEDS
+        val tail = SpeedPrefs.tail(this)
+        var retried = -1
+        fun step(i: Int) {
+            if (i >= rates.size * feeds.size) {
+                log("―― 速さの比べ（${engineName()}、ノイズなし、末尾の無音 ${SpeedPrefs.tailLabel(tail)}）")
+                log("入力: ${cleanText}")
+                log("読み上げ 送り   合計(読み上げ+認識)  結果")
+                rows.forEach { r ->
+                    log("%-6s %-5s %5dms (%d+%d)  %s".format(
+                        SpeedPrefs.rateLabel(r.rate), SpeedPrefs.feedLabel(r.feed),
+                        r.synthMs + r.recMs, r.synthMs, r.recMs, r.text))
+                }
+                // 送る速さごとに、どれも結果が出なかったら「受け付けられなかった」と書く
+                feeds.forEach { f ->
+                    val mine = rows.filter { it.feed == f }
+                    if (mine.isNotEmpty() && mine.all { it.text.startsWith("（") && !it.text.endsWith("（途中）") })
+                        log("→ ${SpeedPrefs.feedLabel(f)}送りは、どの読み上げ速度でも結果が出ませんでした（認識側が受け付けていない可能性）。")
+                }
+                rows.minByOrNull { it.synthMs + it.recMs }?.let {
+                    log("→ 最短: ${SpeedPrefs.rateLabel(it.rate)}・${SpeedPrefs.feedLabel(it.feed)}送り（${it.synthMs + it.recMs}ms）")
+                }
+                status("速さの比べが終わりました。")
+                setBusy(false)
+                return
+            }
+            val rate = rates[i / feeds.size]
+            val feed = feeds[i % feeds.size]
+            synthesize(rate) { sig, synthMs ->
+                // 同じ読み上げ速度の2回目以降はキャッシュなので、作成時間は1回目の値を使う
+                recognize(sig, null, "${SpeedPrefs.rateLabel(rate)}・${SpeedPrefs.feedLabel(feed)}送り", feed) { o ->
+                    if (o.text == "（INSUFFICIENT_PERMISSIONS）" && micGranted() && retried != i) {
+                        retried = i
+                        log("    → 許可はあるので、1秒待ってやり直します。")
+                        main.postDelayed({ step(i) }, 1000)
+                        return@recognize
+                    }
+                    rows += Row(rate, feed, synthMs, o.ms, o.text)
+                    main.postDelayed({ step(i + 1) }, 600)
+                }
+            }
+        }
+        step(0)
     }
 
     /**
@@ -628,7 +713,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun recognize(sig: FloatArray, snr: Int?, label: String? = null, done: (Outcome) -> Unit) {
+    private fun recognize(
+        sig: FloatArray, snr: Int?, label: String? = null,
+        feed: Float = SpeedPrefs.feed(this),
+        done: (Outcome) -> Unit,
+    ) {
         finishRecognition()
         val rec = newRecognizer()
         if (rec == null) {
@@ -651,7 +740,6 @@ class MainActivity : Activity() {
         val writeDoneAt = AtomicLong(-1)
         val writeBroken = AtomicLong(-1)
         fun mark(ev: String) { trace.append(ev).append('@').append(SystemClock.elapsedRealtime() - started).append(' ') }
-        val pace = realtime.isChecked
 
         fun finish(text: String, line: String) {
             if (finished) return
@@ -666,7 +754,7 @@ class MainActivity : Activity() {
                     else -> "送信中"
                 }
                 log("    経過: ${trace.toString().trim().ifEmpty { "なし" }}")
-                log("    送った音声: $w / ${pcm.size} バイト（$wState、${if (pace) "実時間" else "一気"}）")
+                log("    送った音声: $w / ${pcm.size} バイト（$wState、${SpeedPrefs.feedLabel(feed)}送り）")
                 log("    音量通知: ${rmsCount}回, 最大 %.1f dB".format(rmsMax) +
                     if (lastPartial.isNotEmpty()) ", 途中結果: $lastPartial" else "")
             }
@@ -755,22 +843,7 @@ class MainActivity : Activity() {
         Thread {
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { os ->
-                    var off = 0
-                    val chunk = RATE / 10 * 2 // 100ms ぶん
-                    val t0 = SystemClock.elapsedRealtime()
-                    while (off < pcm.size) {
-                        val n = minOf(chunk, pcm.size - off)
-                        os.write(pcm, off, n)
-                        off += n
-                        written.set(off)
-                        if (pace) {
-                            // マイクと同じ速さで流す（off バイト = off/2/RATE 秒）
-                            val due = t0 + off / 2 * 1000L / RATE
-                            val wait = due - SystemClock.elapsedRealtime()
-                            if (wait > 0) Thread.sleep(wait)
-                        }
-                    }
-                    os.flush()
+                    writePaced(os, pcm, RATE, feed) { written.set(it) }
                 }
                 writeDoneAt.set(SystemClock.elapsedRealtime() - started)
             } catch (e: IOException) {

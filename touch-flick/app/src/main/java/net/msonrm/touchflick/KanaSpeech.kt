@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 /**
  * IME 用の、ノイズなしの かな文 → 読み上げ → 音声認識。
  * 検証画面（MainActivity）と同じ仕組みを、一回ぶんだけ短くまとめたもの。
+ * 読み上げ速度・送る速さ・末尾の無音は、検証画面で選んだ値（SpeedPrefs）を使う。
  * 呼び出しも結果もメインスレッド。
  */
 class KanaSpeech(private val context: Context) {
@@ -87,6 +88,9 @@ class KanaSpeech(private val context: Context) {
         val file = File(context.cacheDir, "ime_tts.wav")
         file.delete()
         val id = "ime" + SystemClock.elapsedRealtime()
+        val feed = SpeedPrefs.feed(context)
+        val tail = SpeedPrefs.tail(context)
+        t.setSpeechRate(SpeedPrefs.rate(context))
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
@@ -94,8 +98,8 @@ class KanaSpeech(private val context: Context) {
                 worker.execute {
                     try {
                         val wav = readWav(file)
-                        val pcm = toPcm(resample(wav.samples, wav.sampleRate, RATE))
-                        main.post { listen(pcm, done) }
+                        val pcm = toPcm(resample(wav.samples, wav.sampleRate, RATE), tail)
+                        main.post { listen(pcm, feed, done) }
                     } catch (e: Exception) {
                         main.post { done(null, "読み上げ音声を読めません") }
                     }
@@ -114,9 +118,9 @@ class KanaSpeech(private val context: Context) {
     }
 
     /** 前後に無音の余白をつけて 16bit PCM にする。 */
-    private fun toPcm(sig: FloatArray): ByteArray {
+    private fun toPcm(sig: FloatArray, tailSec: Float): ByteArray {
         val head = (RATE * 0.3).toInt()
-        val tail = (RATE * 1.5).toInt()
+        val tail = (RATE * tailSec).toInt()
         val bb = ByteBuffer.allocate((head + sig.size + tail) * 2).order(ByteOrder.LITTLE_ENDIAN)
         repeat(head) { bb.putShort(0) }
         for (s in sig) bb.putShort((s.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
@@ -124,7 +128,7 @@ class KanaSpeech(private val context: Context) {
         return bb.array()
     }
 
-    private fun listen(pcm: ByteArray, done: (String?, String?) -> Unit) {
+    private fun listen(pcm: ByteArray, feed: Float, done: (String?, String?) -> Unit) {
         val rec = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = rec
         val pipe = ParcelFileDescriptor.createPipe()
@@ -181,21 +185,11 @@ class KanaSpeech(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
         }
         rec.startListening(intent)
-        // マイクと同じ速さで流す（一気に送ると結果が空になった）
+        // 選んだ速さで流す（実時間・2倍・4倍・一気）
         Thread {
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { os ->
-                    var off = 0
-                    val chunk = RATE / 10 * 2
-                    val t0 = SystemClock.elapsedRealtime()
-                    while (off < pcm.size) {
-                        val n = minOf(chunk, pcm.size - off)
-                        os.write(pcm, off, n)
-                        off += n
-                        val wait = t0 + off / 2 * 1000L / RATE - SystemClock.elapsedRealtime()
-                        if (wait > 0) Thread.sleep(wait)
-                    }
-                    os.flush()
+                    writePaced(os, pcm, RATE, feed)
                 }
             } catch (_: IOException) {
             } catch (_: InterruptedException) {
