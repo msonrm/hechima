@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
@@ -26,6 +27,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -148,6 +150,31 @@ class MainActivity : Activity() {
         col.addView(TextView(this).apply {
             text = "かな文を読み上げ音声にし、ノイズを混ぜて、音声認識に直接渡します。スピーカーとマイクは使いません。"
             setPadding(0, dp(4), 0, 0)
+        })
+
+        heading("IMEとして使う")
+        col.addView(TextView(this).apply {
+            text = "キーボード「雑フリック」として、ほかのアプリでも使えます。" +
+                "①マイクを許可 → ②設定で「雑フリック」をオン → ③キーボードを切り替え。" +
+                "右下はタップで1字消す、長押しで確定（読み上げ→認識→一番の候補を入力）。" +
+                "かながないときは、タップでアプリ側の1字削除、長押しで改行です。"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        })
+        val imeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        imeRow.addView(button("①マイク許可") {
+            if (ensureMic { status("マイクを許可しました。") }) status("マイクは許可済みです。")
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        imeRow.addView(button("②設定を開く") {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        imeRow.addView(button("③切り替え") {
+            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(imeRow)
+        col.addView(EditText(this).apply {
+            hint = "ここで試せます（ふつうのキーボード入力欄）"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
         })
 
         heading("1. かな文")

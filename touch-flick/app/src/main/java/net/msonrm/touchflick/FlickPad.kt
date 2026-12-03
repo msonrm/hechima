@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
  * - 上か下へフリック: 「っ」を付ける（跳ねる）
  * - 左か右へフリック: 拗音にする（か→きゃ、く→きゅ、こ→きょ）
  * 重ねられる（さ→タップ→ざ→横→じゃ→縦→じゃっ）。同じフリックをもう一度しても戻さない。
- * 右下は一字消す。
+ * 右下は一字消す。IME では長押しで確定（onConfirm があるとき）。
  *
  * フリックの向き: 中央=あ段、左=い段、上=う段、右=え段、下=お段。
  */
@@ -32,6 +32,10 @@ class FlickPad(
     private val onKana: (String) -> Unit,
     private val onMod: (ModOp) -> Unit,
     private val onBackspace: () -> Unit,
+    /** 右下キーの長押し。null なら長押しなし。 */
+    private val onConfirm: (() -> Unit)? = null,
+    /** キー一つの高さ（px）。null なら 58dp。 */
+    private val keyHeightPx: Int? = null,
 ) : GridLayout(context) {
 
     private fun dp(v: Int) = TypedValue.applyDimension(
@@ -45,7 +49,9 @@ class FlickPad(
             Kana("あいうえお"), Kana("かきくけこ"), Kana("さしすせそ"),
             Kana("たちつてと"), Kana("なにぬねの"), Kana("はひふへほ"),
             Kana("まみむめも"), Kana("や ゆ よ"), Kana("らりるれろ"),
-            Mod, Kana("わをん  "), Action("消す", "⌫") { onBackspace() },
+            Mod, Kana("わをん  "),
+            if (onConfirm == null) Action("消す", "⌫", null) { onBackspace() }
+            else Action("⌫ タップ", "長押しで確定", onConfirm) { onBackspace() },
         )
         keys.forEach { addView(keyView(it)) }
     }
@@ -59,7 +65,7 @@ class FlickPad(
     private sealed interface Key
     /** 中央・左・上・右・下の順に5字。空白はその向きに字がないことを表す。 */
     private class Kana(val chars: String) : Key
-    private class Action(val label: String, val sub: String, val run: () -> Unit) : Key
+    private class Action(val label: String, val sub: String, val long: (() -> Unit)?, val run: () -> Unit) : Key
     /** 左下の 濁点・っ・拗音 キー。 */
     private object Mod : Key
 
@@ -77,7 +83,7 @@ class FlickPad(
             GridLayout.spec(GridLayout.UNDEFINED, 1f),
         ).apply {
             width = 0
-            height = dp(58)
+            height = keyHeightPx ?: dp(58)
             setMargins(dp(3), dp(3), dp(3), dp(3))
         }
         when (key) {
@@ -181,21 +187,37 @@ class FlickPad(
             }
             is Action -> {
                 text = "${key.label}\n${key.sub}"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (key.long == null) 14f else 12f)
+                var longFired = false
+                val longPress = Runnable {
+                    longFired = true
+                    background = keyBackground(false)
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    key.long?.invoke()
+                }
                 setOnTouchListener { v, e ->
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             v.parent?.requestDisallowInterceptTouchEvent(true)
                             background = keyBackground(true)
+                            longFired = false
+                            if (key.long != null) postDelayed(longPress, 500)
                             true
                         }
                         MotionEvent.ACTION_UP -> {
-                            background = keyBackground(false)
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            key.run()
+                            removeCallbacks(longPress)
+                            if (!longFired) {
+                                background = keyBackground(false)
+                                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                key.run()
+                            }
                             true
                         }
-                        MotionEvent.ACTION_CANCEL -> { background = keyBackground(false); true }
+                        MotionEvent.ACTION_CANCEL -> {
+                            removeCallbacks(longPress)
+                            background = keyBackground(false)
+                            true
+                        }
                         else -> false
                     }
                 }
