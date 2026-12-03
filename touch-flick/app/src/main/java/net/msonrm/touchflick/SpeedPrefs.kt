@@ -3,7 +3,7 @@ package net.msonrm.touchflick
 import android.content.Context
 
 /**
- * 認識を速くする実験の設定。検証画面で選び、IME も同じ値を使う。
+ * 認識を速くする実験の設定（検証画面だけ）。IME は等速・一気送りに固定。
  * - 読み上げ速度: TextToSpeech.setSpeechRate に渡す倍率
  * - 送る速さ: 音声をパイプに流す速さ（実時間の何倍か）。0 は待たずに一気に送る
  * - 末尾の無音: 読み上げのあとに足す無音の秒数（終わりの判定を待つ分）
@@ -18,7 +18,7 @@ object SpeedPrefs {
     private fun prefs(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     fun rate(c: Context) = prefs(c).getFloat("rate", 1.0f)
-    fun feed(c: Context) = prefs(c).getFloat("feed", 1f)
+    fun feed(c: Context) = prefs(c).getFloat("feed", 0f)
     fun tail(c: Context) = prefs(c).getFloat("tail", 1.5f)
 
     fun setRate(c: Context, v: Float) = prefs(c).edit().putFloat("rate", v).apply()

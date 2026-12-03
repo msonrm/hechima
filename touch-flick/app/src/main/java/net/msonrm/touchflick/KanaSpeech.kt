@@ -24,7 +24,8 @@ import kotlin.math.roundToInt
 /**
  * IME 用の、ノイズなしの かな文 → 読み上げ → 音声認識。
  * 検証画面（MainActivity）と同じ仕組みを、一回ぶんだけ短くまとめたもの。
- * 読み上げ速度・送る速さ・末尾の無音は、検証画面で選んだ値（SpeedPrefs）を使う。
+ * 読み上げは等速、音声は待たずに一気に送る（実機で、一気に送ると認識が 4 秒ほどから
+ * 0.3〜0.5 秒ほどに縮み、読み上げを速くしてもほぼ変わらなかったため）。
  * 呼び出しも結果もメインスレッド。
  */
 class KanaSpeech(private val context: Context) {
@@ -74,7 +75,13 @@ class KanaSpeech(private val context: Context) {
      * kana を認識して、一番の候補を返す。最終結果が空なら最後の途中結果を使う。
      * 失敗したら text=null と理由。
      */
-    fun recognize(kana: String, done: (text: String?, reason: String?) -> Unit) {
+    fun recognize(
+        kana: String,
+        rate: Float = 1f,
+        feed: Float = 0f,
+        tail: Float = 1.5f,
+        done: (text: String?, reason: String?) -> Unit,
+    ) {
         stop()
         val t = tts
         if (t == null || !ttsReady) {
@@ -88,9 +95,7 @@ class KanaSpeech(private val context: Context) {
         val file = File(context.cacheDir, "ime_tts.wav")
         file.delete()
         val id = "ime" + SystemClock.elapsedRealtime()
-        val feed = SpeedPrefs.feed(context)
-        val tail = SpeedPrefs.tail(context)
-        t.setSpeechRate(SpeedPrefs.rate(context))
+        t.setSpeechRate(rate)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {

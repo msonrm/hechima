@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -17,11 +18,11 @@ import kotlin.math.roundToInt
 /**
  * 雑フリックの IME。
  *
- * 清音の盤で かな を打ち、右下の長押しで確定すると、盤を細い帯に縮めて
- * 読み上げ → 音声認識（ノイズなし）→ 一番の候補をそのまま入力欄に入れる。
+ * 清音の盤で かな を打ち、右下の長押しで確定すると、
+ * 読み上げ（等速）→ 音声を一気に送って認識（ノイズなし）→ 一番の候補をそのまま入力欄に入れる。
  *
- * 盤は画面の半分ほどの高さで入力欄に重なる。アプリには細い帯の分しか
- * 場所を取っていないと伝えるので、アプリ側は縮んだりスクロールしたりしない。
+ * 盤は画面の半分ほどの高さ。ふつうの IME と同じく、アプリは盤の分だけ縮む。
+ * 盤はナビゲーションバー（ジェスチャーの帯や IME の切り替えボタン）の上に置く。
  *
  * かながないとき: 右下タップはアプリ側の1字削除、長押しは改行。
  */
@@ -90,6 +91,12 @@ class FlickImeService : InputMethodService() {
             addView(s)
             addView(p)
         }
+        // ナビゲーションバーと重ならないよう、その高さだけ下に余白を取る
+        r.setOnApplyWindowInsetsListener { v, insets ->
+            val nav = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.tappableElement())
+            v.setPadding(nav.left, 0, nav.right, nav.bottom)
+            insets
+        }
         root = r; strip = s; pad = p
         refresh()
         return r
@@ -114,25 +121,6 @@ class FlickImeService : InputMethodService() {
             busy = false
         }
         super.onFinishInputView(finishingInput)
-    }
-
-    /**
-     * アプリには帯の分だけ場所を取ったと伝える。盤の残りは入力欄に重なるが、
-     * 触れられる範囲は盤全体にする。
-     */
-    override fun onComputeInsets(outInsets: InputMethodService.Insets) {
-        super.onComputeInsets(outInsets)
-        val v = root ?: return
-        if (!v.isShown || v.height == 0) return
-        val loc = IntArray(2)
-        v.getLocationInWindow(loc)
-        val top = loc[1]
-        val bottom = top + v.height
-        val band = (bottom - bandHeight).coerceAtLeast(top)
-        outInsets.contentTopInsets = band
-        outInsets.visibleTopInsets = band
-        outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
-        outInsets.touchableRegion.set(0, top, v.width, bottom)
     }
 
     private fun expand(open: Boolean) {
@@ -184,7 +172,6 @@ class FlickImeService : InputMethodService() {
         val kana = buffer.toString()
         val started = android.os.SystemClock.elapsedRealtime()
         busy = true
-        expand(false)
         refresh()
         sp.recognize(kana) { text, reason ->
             if (!busy) return@recognize // 途中で閉じた
@@ -193,8 +180,7 @@ class FlickImeService : InputMethodService() {
             if (text != null) {
                 ic?.commitText(text, 1)
                 val sec = (android.os.SystemClock.elapsedRealtime() - started) / 1000f
-                note = "%.1f秒で入力（%s・%s送り）".format(
-                    sec, SpeedPrefs.rateLabel(SpeedPrefs.rate(this)), SpeedPrefs.feedLabel(SpeedPrefs.feed(this)))
+                note = "%.1f秒で入力".format(sec)
             } else {
                 // 認識できなければ、かなのまま入れる
                 ic?.commitText(kana, 1)

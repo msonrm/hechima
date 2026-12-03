@@ -279,10 +279,10 @@ class MainActivity : Activity() {
         col.addView(noiseLabel)
         col.addView(noiseBar)
 
-        heading("4. 速さ（IME にも効く）")
+        heading("4. 速さ（検証画面だけ）")
         col.addView(TextView(this).apply {
             text = "読み上げを速くする・音声を実時間より速く送る・末尾の無音を詰める、で認識を速くできるか試します。" +
-                "ここで選んだ値は IME の確定にも使います。"
+                "IME は等速の読み上げ・一気送りに固定しています。"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         })
         fun choice(title: String, options: List<Float>, label: (Float) -> String, current: Float, pick: (Float) -> Unit) {
