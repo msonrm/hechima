@@ -64,6 +64,12 @@ L.L.L. は生まれ故郷の logical-layout-labo と同じ）: **[https://luffa-
 WebUSB / Web Bluetooth でそのまま印字もできる）を隠しページとして置いてある
 （`/remote/` の送り手 `/remote/keyboard/` も、QR から開く隠しページ）。
 
+## Android の実験 — touch-flick/
+
+[`touch-flick/`](touch-flick/) は、画面を見ずにひらがなだけのフリックを雑に打ち、
+それを読み上げ音声にして音声認識に漢字かな交じり文へ直してもらう「雑フリック入力」の実験アプリ（Android）。
+サイトとは別に GitHub Actions でビルドする。
+
 ## ラボの外へ — Obsidian で使う
 
 hechima 一式を [Obsidian](https://obsidian.md/) のプラグインに入れ、そのエディタで日本語を
