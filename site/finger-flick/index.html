@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>指とライトのフリック入力 — へちま言語ラボ</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="左手の指の節をキーにして、右手のキーホルダーライトの点灯をタッチとして読む、カメラのフリック入力の試作です。">
+    <script>
+      /* Safari の COI × キャッシュ事象でアセット読込が壊れたときの自動復旧（1 回だけリロード）。
+         app.js 自体が読めないケースがあるため、外部取得に依存しないインラインに置く */
+      (function () {
+        var failed = false;
+        addEventListener("error", function (e) {
+          var t = e.target;
+          if (t && t !== window && t.tagName) {
+            failed = true;
+            try {
+              if (!sessionStorage.getItem("lll-heal")) {
+                sessionStorage.setItem("lll-heal", "1");
+                location.reload();
+              }
+            } catch (err) { /* storage 不可環境 */ }
+          }
+        }, true);
+        addEventListener("load", function () {
+          if (!failed) {
+            try { sessionStorage.removeItem("lll-heal"); } catch (err) { /* 同上 */ }
+          }
+        });
+      })();
+    </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 実験道具。説明は短く、カメラ画面が主役
+   IDEA: 手のひらに書いたキーボード。写真の手書きかなを映像の上に描く
+   PICTURE: カメラ映像に節のかなと光点、フリックの花びらを重ねた画面
+   COLOUR and TYPE: 夜の墨色の画面、LEDの白青 #7fe3ff、押下は琥珀 #ffb347。Zen Kaku Gothic New
+   LAYOUT: 上に操作、映像、その下に入力欄。設定は折りたたみ */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#101216);--ink:light-dark(#15171c,#eceef2);--sub:light-dark(#5b6170,#9aa1b0);--panel:light-dark(#ffffff,#191c22);--line:light-dark(#d9dce3,#2a2e37);--led:#2aa9d6;--hot:#e8890c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:16px max(3vw,12px) 40px}
+h1{font-size:clamp(22px,4vw,32px);line-height:1.1;margin:4px 0 6px;text-wrap:balance}
+.crumb{font-size:14px;color:var(--sub)}.crumb a{color:inherit}
+p.lead{margin:0 0 12px;color:var(--sub);font-size:15px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button,select{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+.stage{background:#0b0d10;border-radius:14px;padding:6px;position:relative}
+canvas#view{display:block;margin:0 auto;max-width:100%;max-height:68vh;width:auto;height:auto;touch-action:none;border-radius:10px}
+.hud{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:#b8c0cc;padding:6px 8px 2px}
+.hud b{color:#fff;font-weight:700}
+#msg{min-height:1.5em;font-size:14px;color:var(--hot);margin:6px 0}
+.out{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:12px}
+.pending{font-size:26px;min-height:44px;line-height:44px;border-bottom:2px solid var(--led);padding:0 4px;word-break:break-all}
+.pending:empty::before{content:"（ここにかなが入ります）";color:var(--sub);font-size:15px}
+textarea{width:100%;min-height:96px;font:inherit;font-size:18px;margin-top:10px;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#log{font-size:13px;color:var(--sub);margin-top:6px;min-height:1.4em}
+details{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 12px}
+summary{cursor:pointer;min-height:36px;line-height:36px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px 18px;padding:6px 0}
+label{display:block;font-size:14px;color:var(--sub)}
+label span{color:var(--ink);font-weight:700}
+input[type=range]{width:100%;height:32px}
+.keys{border-collapse:collapse;font-size:14px;margin-top:6px}
+.keys td,.keys th{border:1px solid var(--line);padding:4px 8px;text-align:center}
+.help li{margin:4px 0;font-size:15px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<nav class="crumb"><a href="/">へちま言語ラボ</a> &gt; 指とライトのフリック入力（試作）</nav>
+<h1>指とライトのフリック入力</h1>
+<p class="lead">左手の指の節がキー。右手のキーホルダーライトを点けたところがタッチ、点けたまま動かした向きがフリック、消すと離したことになります。</p>
+
+<div class="bar" role="group" aria-label="入力元">
+  <button id="bFront">前カメラ</button>
+  <button id="bRear">後ろカメラ</button>
+  <button id="bFile">動画ファイル</button>
+  <button id="bDemo" class="on">デモ（画面タッチ）</button>
+  <input id="file" type="file" accept="video/*" hidden>
+</div>
+<div id="msg" role="status"></div>
+
+<div class="stage">
+  <canvas id="view" width="640" height="480" aria-label="カメラ映像と指のキー"></canvas>
+  <div class="hud">
+    <span>手 <b id="hHand">—</b></span>
+    <span>光の明るさ <b id="hLum">—</b></span>
+    <span>状態 <b id="hState">待機</b></span>
+    <span>握り <b id="hFist">—</b></span>
+    <span><b id="hFps">—</b> fps</span>
+  </div>
+</div>
+
+<div class="out">
+  <div class="pending" id="pending" aria-live="polite"></div>
+  <div class="bar">
+    <button id="bCommit">確定</button>
+    <button id="bBs">1字消す</button>
+    <button id="bCopy">コピー</button>
+    <button id="bClear">全部消す</button>
+  </div>
+  <textarea id="done" aria-label="確定した文" placeholder="確定した文"></textarea>
+  <div id="log"></div>
+</div>
+
+<details>
+<summary>調整</summary>
+<div class="grid">
+  <label>光と見なす明るさ <span id="vThr">235</span><input id="thr" type="range" min="120" max="255" value="235"></label>
+  <label>フリックの距離（節の長さに対する割合） <span id="vK">0.55</span><input id="k" type="range" min="0.2" max="1.5" step="0.05" value="0.55"></label>
+  <label>カメラの露出 <span id="vExp">—</span><input id="exp" type="range" min="0" max="1" step="0.01" value="1" disabled></label>
+  <label>キーにする手
+    <select id="handSel"><option value="auto">自動（左手）</option><option value="sl">画面の左側の手</option><option value="sr">画面の右側の手</option></select></label>
+  <label><input id="mirror" type="checkbox" checked> 映像を左右反転して表示</label>
+  <label><input id="mask" type="checkbox" checked> 光はキーの手の周りだけで探す</label>
+  <label><input id="fistOn" type="checkbox" checked> 左手を握ったら確定する</label>
+</div>
+</details>
+
+<details>
+<summary>使い方とキー配置</summary>
+<ul class="help">
+  <li>左手の手のひらをカメラに向け、指を開きます。映像の指の節にかなが出ます。</li>
+  <li>右手でライトを点けて節に当てるとタッチ。そのまま消せばタップ、動かしてから消せばフリックです。</li>
+  <li>フリックは「あ段＝タップ、左＝い、上＝う、右＝え、下＝お」。向きは画面の上下左右で決まります。</li>
+  <li>光がうまく拾えないときは、カメラの露出を下げるか、明るさのしきい値を下げてください。光の明るさの表示が目安です。</li>
+  <li>左手を握ると、たまったかなをそのまま確定します。かな漢字変換はまだ入っていません。</li>
+  <li>デモでは映像の代わりに描いた手が出ます。画面を押したまま動かして離すと、ライトと同じ動きになります。カメラ使用中も画面タッチで試せます。</li>
+</ul>
+<table class="keys">
+<tr><th></th><th>付け根</th><th>中</th><th>指先</th></tr>
+<tr><th>人差し指</th><td>あ</td><td>か</td><td>さ</td></tr>
+<tr><th>中指</th><td>た</td><td>な</td><td>は</td></tr>
+<tr><th>薬指</th><td>ま</td><td>や</td><td>ら</td></tr>
+<tr><th>小指</th><td>゛゜</td><td>わ</td><td>。、</td></tr>
+</table>
+<ul class="help">
+  <li>や: 左「 上ゆ 右」 下よ。わ: 左を 上ん 右ー 下〜。。、: タップ、 左。 上？ 右！ 下…</li>
+  <li>゛゜: タップで直前の字を 濁点・半濁点・小書き に順に変える（か→が、は→ば→ぱ、つ→っ→づ）。左＝1字消す、上＝っを足す、右＝拗音にする（か→きゃ、く→きゅ、こ→きょ）、下＝空白。</li>
+</ul>
+</details>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const view = $('view'), ctx = view.getContext('2d');
+const small = document.createElement('canvas'), sctx = small.getContext('2d', {willReadFrequently: true});
+const video = document.createElement('video');
+video.muted = true; video.playsInline = true; video.setAttribute('playsinline', '');
+
+// ---- キー配置 ----
+const KEYS = [['あ','か','さ'],['た','な','は'],['ま','や','ら'],['゛゜','わ','。、']];
+const FLICK = {  // [タップ, 左, 上, 右, 下]
+  'あ':['あ','い','う','え','お'],'か':['か','き','く','け','こ'],'さ':['さ','し','す','せ','そ'],
+  'た':['た','ち','つ','て','と'],'な':['な','に','ぬ','ね','の'],'は':['は','ひ','ふ','へ','ほ'],
+  'ま':['ま','み','む','め','も'],'や':['や','「','ゆ','」','よ'],'ら':['ら','り','る','れ','ろ'],
+  'わ':['わ','を','ん','ー','〜'],'。、':['、','。','？','！','…'],
+  '゛゜':['゛゜','消す','っ','拗音','空白']
+};
+const CYCLES = ['かが','きぎ','くぐ','けげ','こご','さざ','しじ','すず','せぜ','そぞ','ただ','ちぢ','つっづ','てで','とど',
+  'はばぱ','ひびぴ','ふぶぷ','へべぺ','ほぼぽ','あぁ','いぃ','うぅゔ','えぇ','おぉ','やゃ','ゆゅ','よょ','わゎ'];
+const FINGERS = [[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]];
+const DIRNAME = ['タップ','左','上','右','下'];
+
+// ---- 状態 ----
+let mode = 'demo', stream = null, recognizer = null, engineLoading = null;
+let mirror = true, lastVideoTime = -1, frames = 0, fpsT = performance.now();
+let keyHand = null, keyHandT = 0, otherHands = [], fist = false, fistCnt = 0, openCnt = 0, fistArmed = true;
+let pointer = null, onCnt = 0, offCnt = 0, lastSpot = null, touch = null, maxLum = 0;
+let pending = '';
+
+const msg = t => { $('msg').textContent = t; };
+const log = t => { $('log').textContent = t; };
+const setPending = s => { pending = s; $('pending').textContent = s; };
+
+// ---- デモの手（写真と同じく指先が右向き） ----
+function demoHand(W, H) {
+  const pts = new Array(21);
+  const wrist = {x:.08, y:.58}; pts[0] = wrist;
+  const fing = [[.33,.30,.74,.27],[.35,.46,.84,.44],[.35,.61,.81,.61],[.33,.76,.68,.78]];
+  fing.forEach((f, i) => {
+    const [x0,y0,x1,y1] = f, s = [0,.46,.76,1];
+    FINGERS[i].forEach((li, j) => { pts[li] = {x: x0+(x1-x0)*s[j], y: y0+(y1-y0)*s[j]}; });
+  });
+  [[.18,.30],[.22,.18],[.27,.10],[.31,.05]].forEach((p, j) => { pts[1+j] = {x:p[0], y:p[1]}; });
+  return pts.map(p => ({x: p.x*W, y: p.y*H}));
+}
+
+// ---- 認識エンジン（MediaPipe。CDN とモデル配布元から読む） ----
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task';
+async function loadEngine() {
+  if (recognizer) return recognizer;
+  if (engineLoading) return engineLoading;
+  engineLoading = (async () => {
+    msg('手の認識モデルを読み込み中…');
+    const mp = await import(MP + '/vision_bundle.mjs');
+    const res = await fetch(MODEL);
+    if (!res.ok) throw new Error('モデルを読めません (' + res.status + ')');
+    const total = +res.headers.get('Content-Length') || 8373440;
+    const reader = res.body.getReader(); const chunks = []; let got = 0;
+    for (;;) { const {done, value} = await reader.read(); if (done) break; chunks.push(value); got += value.length;
+      msg('手の認識モデルを読み込み中… ' + Math.min(100, Math.round(got/total*100)) + '%'); }
+    const buf = new Uint8Array(got); let o = 0; for (const c of chunks) { buf.set(c, o); o += c.length; }
+    msg('認識エンジンを準備中…');
+    const fileset = await mp.FilesetResolver.forVisionTasks(MP + '/wasm');
+    const make = delegate => mp.GestureRecognizer.createFromOptions(fileset, {
+      baseOptions: {modelAssetBuffer: buf, delegate}, runningMode: 'VIDEO', numHands: 2,
+      minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5});
+    try { recognizer = await make('GPU'); } catch (e) { recognizer = await make('CPU'); }
+    msg('');
+    return recognizer;
+  })();
+  try { return await engineLoading; } catch (e) { engineLoading = null; throw e; }
+}
+
+// ---- 入力元 ----
+function stopStream() { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } video.pause(); }
+function setButtons() { [['bFront','front'],['bRear','rear'],['bFile','file'],['bDemo','demo']].forEach(([b, m]) => $(b).classList.toggle('on', mode === m)); }
+
+async function startCamera(facing) {
+  stopStream(); msg('');
+  if (!navigator.mediaDevices?.getUserMedia) { msg('このブラウザではカメラが使えません。動画ファイルかデモで試してください。'); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing === 'front' ? 'user' : 'environment', width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+  } catch (e) {
+    msg('カメラを開けませんでした（' + e.name + '）。claude.ai の中で開いている場合、カメラは使えません。動画ファイルかデモで試してください。');
+    return;
+  }
+  mode = facing; mirror = facing === 'front'; $('mirror').checked = mirror; setButtons();
+  video.srcObject = stream; video.src = ''; await video.play().catch(() => {});
+  setupExposure(stream.getVideoTracks()[0]);
+  loadEngine().catch(e => msg('手の認識を準備できませんでした: ' + e.message));
+}
+
+function startFile(f) {
+  stopStream(); msg('');
+  video.srcObject = null; video.src = URL.createObjectURL(f); video.loop = true;
+  mode = 'file'; mirror = false; $('mirror').checked = false; setButtons(); setupExposure(null);
+  video.play().catch(() => {});
+  loadEngine().catch(e => msg('手の認識を準備できませんでした: ' + e.message));
+}
+
+function setupExposure(track) {
+  const r = $('exp'); r.disabled = true; $('vExp').textContent = '—'; r.oninput = null;
+  if (!track?.getCapabilities) return;
+  const c = track.getCapabilities(), s = track.getSettings();
+  let key = null;
+  if (c.exposureCompensation) key = 'exposureCompensation';
+  else if (c.exposureTime && c.exposureMode?.includes('manual')) key = 'exposureTime';
+  if (!key) { $('vExp').textContent = 'この端末では変えられません'; return; }
+  const {min, max} = c[key];
+  r.min = min; r.max = max; r.step = c[key].step || (max - min) / 100; r.value = s[key] ?? max; r.disabled = false;
+  $('vExp').textContent = (+r.value).toFixed(1);
+  r.oninput = () => {
+    const v = +r.value; $('vExp').textContent = v.toFixed(1);
+    const adv = key === 'exposureTime' ? {exposureMode: 'manual', exposureTime: v} : {exposureCompensation: v};
+    track.applyConstraints({advanced: [adv]}).catch(() => { $('vExp').textContent = '変えられませんでした'; });
+  };
+}
+
+$('bFront').onclick = () => startCamera('front');
+$('bRear').onclick = () => startCamera('rear');
+$('bFile').onclick = () => $('file').click();
+$('file').onchange = e => { const f = e.target.files[0]; if (f) startFile(f); };
+$('bDemo').onclick = () => { stopStream(); mode = 'demo'; mirror = false; setButtons(); setupExposure(null); msg(''); };
+$('mirror').onchange = e => { mirror = e.target.checked; };
+$('thr').oninput = e => { $('vThr').textContent = e.target.value; };
+$('k').oninput = e => { $('vK').textContent = (+e.target.value).toFixed(2); };
+
+// ---- 画面タッチ（ライトの代わり） ----
+function ptr(e) { const r = view.getBoundingClientRect(); return {x: (e.clientX - r.left) * view.width / r.width, y: (e.clientY - r.top) * view.height / r.height}; }
+view.addEventListener('pointerdown', e => { view.setPointerCapture(e.pointerId); pointer = ptr(e); e.preventDefault(); });
+view.addEventListener('pointermove', e => { if (pointer && !pointer.up) pointer = ptr(e); });
+const ptrUp = () => { if (pointer) pointer.up = true; };  // 次のフレームで一度使ってから離す
+view.addEventListener('pointerup', ptrUp); view.addEventListener('pointercancel', ptrUp);
+
+// ---- 光点を探す ----
+function findLight(W, H, box) {
+  const sw = 160, sh = Math.max(1, Math.round(160 * video.videoHeight / video.videoWidth));
+  if (small.width !== sw || small.height !== sh) { small.width = sw; small.height = sh; }
+  sctx.drawImage(video, 0, 0, sw, sh);
+  const d = sctx.getImageData(0, 0, sw, sh).data;
+  let x0 = 0, y0 = 0, x1 = sw, y1 = sh;
+  if (box) { x0 = Math.max(0, Math.floor(box[0]*sw)); y0 = Math.max(0, Math.floor(box[1]*sh)); x1 = Math.min(sw, Math.ceil(box[2]*sw)); y1 = Math.min(sh, Math.ceil(box[3]*sh)); }
+  let best = -1, bx = 0, by = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y*sw + x) * 4, l = .299*d[i] + .587*d[i+1] + .114*d[i+2];
+    if (l > best) { best = l; bx = x; by = y; }
+  }
+  maxLum = Math.round(best);
+  const thr = +$('thr').value;
+  if (best < thr) return null;
+  const cut = Math.max(thr, best - 12), R = 10; let sx = 0, sy = 0, n = 0;
+  for (let y = Math.max(y0, by-R); y < Math.min(y1, by+R+1); y++) for (let x = Math.max(x0, bx-R); x < Math.min(x1, bx+R+1); x++) {
+    const i = (y*sw + x) * 4, l = .299*d[i] + .587*d[i+1] + .114*d[i+2];
+    if (l >= cut) { sx += x + .5; sy += y + .5; n++; }
+  }
+  const nx = sx / n / sw, ny = sy / n / sh;
+  return {x: (mirror ? 1 - nx : nx) * W, y: ny * H};
+}
+
+// ---- キーの当たり判定 ----
+function segDist(p, a, b) {
+  const vx = b.x - a.x, vy = b.y - a.y, L2 = vx*vx + vy*vy || 1;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x)*vx + (p.y - a.y)*vy) / L2));
+  return Math.hypot(p.x - a.x - t*vx, p.y - a.y - t*vy);
+}
+function segments(P) {
+  const gap = Math.hypot(P[5].x - P[17].x, P[5].y - P[17].y) / 3;
+  const out = [];
+  FINGERS.forEach((f, fi) => {
+    for (let s = 0; s < 3; s++) {
+      const a = P[f[s]]; let b = P[f[s+1]];
+      if (s === 2) b = {x: b.x + (b.x - a.x)*.25, y: b.y + (b.y - a.y)*.25};
+      out.push({fi, s, a, b, key: KEYS[fi][s], len: Math.hypot(b.x - a.x, b.y - a.y), w: Math.max(10, gap*.55)});
+    }
+  });
+  return out;
+}
+function hitTest(p, P) {
+  if (!P) return null;
+  let best = null, bd = Infinity;
+  for (const g of segments(P)) { const d = segDist(p, g.a, g.b); if (d < g.w && d < bd) { bd = d; best = g; } }
+  return best;
+}
+function handAxis() { return {x: 0, y: -1}; }  // 向きは画面の上下左右で固定
+function dirOf(v, up, thrPx) {
+  const r = {x: -up.y, y: up.x};
+  const u = v.x*up.x + v.y*up.y, s = v.x*r.x + v.y*r.y;
+  if (Math.hypot(u, s) < thrPx) return 0;
+  if (Math.abs(s) > Math.abs(u)) return s > 0 ? 3 : 1;
+  return u > 0 ? 2 : 4;
+}
+
+// ---- 文字を入れる ----
+function cycleLast() {
+  if (!pending) return;
+  const c = pending.slice(-1), cy = CYCLES.find(s => s.includes(c));
+  if (!cy) return;
+  setPending(pending.slice(0, -1) + cy[(cy.indexOf(c) + 1) % cy.length]);
+}
+const ROWS = ['かきくけこ','がぎぐげご','さしすせそ','ざじずぜぞ','たちつてと','だぢづでど','なにぬねの',
+  'はひふへほ','ばびぶべぼ','ぱぴぷぺぽ','まみむめも','らりるれろ'];
+function youon() {  // 直前の字を拗音に。あ段・い段→ゃ、う段→ゅ、お段→ょ
+  if (!pending) return false;
+  const c = pending.slice(-1), row = ROWS.find(r => r.includes(c));
+  if (!row) return false;
+  const small = ['ゃ','ゃ','ゅ','','ょ'][row.indexOf(c)];
+  if (!small) return false;
+  setPending(pending.slice(0, -1) + row[1] + small); return true;
+}
+function backspace() {
+  if (pending) setPending(pending.slice(0, -1));
+  else { const t = $('done'); t.value = t.value.slice(0, -1); }
+}
+function commit(nl) {
+  const t = $('done');
+  t.value += pending + (nl ? '\n' : ''); setPending('');
+  t.scrollTop = t.scrollHeight;
+}
+function emit(key, di) {
+  const ch = FLICK[key][di];
+  if (key === '゛゜') {
+    if (di === 0) cycleLast();
+    else if (di === 1) backspace();
+    else if (di === 2) setPending(pending + 'っ');
+    else if (di === 3) youon();
+    else setPending(pending + '　');
+    log(key + ' → ' + DIRNAME[di] + ' → ' + (di === 0 ? '濁点・半濁点・小書き' : ch));
+    return;
+  }
+  if (ch) setPending(pending + ch);
+  log(key + ' → ' + DIRNAME[di] + ' → ' + (ch || '（なし）'));
+}
+
+// ---- タッチの流れ ----
+function touchDown(p) {
+  const g = hitTest(p, keyHand);
+  touch = {start: p, cur: p, max: {x: 0, y: 0}, g, up: handAxis(keyHand)};
+}
+function touchMove(p) {
+  touch.cur = p;
+  const v = {x: p.x - touch.start.x, y: p.y - touch.start.y};
+  if (Math.hypot(v.x, v.y) > Math.hypot(touch.max.x, touch.max.y)) touch.max = v;
+}
+function touchUp() {
+  if (touch?.g) { const di = dirOf(touch.max, touch.up, touch.g.len * +$('k').value); emit(touch.g.key, di); }
+  else if (touch) log('キーの外でした');
+  touch = null;
+}
+
+// ---- 描画 ----
+function label(t, x, y, fs, fill) {
+  ctx.font = '700 ' + fs + 'px "Zen Kaku Gothic New", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(3, fs/6); ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(t, x, y);
+  ctx.fillStyle = fill; ctx.fillText(t, x, y);
+}
+function draw(W, H, spot) {
+  for (const P of otherHands) { ctx.fillStyle = 'rgba(255,255,255,.35)'; for (const q of P) { ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, 7); ctx.fill(); } }
+  if (keyHand) {
+    const hover = spot ? hitTest(spot, keyHand) : null, act = touch?.g;
+    for (const g of segments(keyHand)) {
+      const on = act && act.fi === g.fi && act.s === g.s, hv = !act && hover && hover.fi === g.fi && hover.s === g.s;
+      ctx.lineCap = 'round'; ctx.lineWidth = g.w * 1.6;
+      ctx.strokeStyle = on ? 'rgba(255,179,71,.55)' : hv ? 'rgba(127,227,255,.4)' : 'rgba(255,255,255,.12)';
+      ctx.beginPath(); ctx.moveTo(g.a.x, g.a.y); ctx.lineTo(g.b.x, g.b.y); ctx.stroke();
+      const fs = Math.round(Math.max(14, Math.min(46, g.w * 1.1)));
+      label(g.key, (g.a.x + g.b.x)/2, (g.a.y + g.b.y)/2, fs, on ? '#ffb347' : '#fff');
+    }
+  }
+  if (touch?.g) {  // フリックの花びら
+    const {start, up, g} = touch, R = g.len * +$('k').value, r = {x: -up.y, y: up.x};
+    const di = dirOf(touch.max, up, R), chars = FLICK[g.key];
+    const pos = [start, {x: start.x - r.x*R, y: start.y - r.y*R}, {x: start.x + up.x*R, y: start.y + up.y*R},
+                 {x: start.x + r.x*R, y: start.y + r.y*R}, {x: start.x - up.x*R, y: start.y - up.y*R}];
+    ctx.beginPath(); ctx.arc(start.x, start.y, R, 0, 7); ctx.strokeStyle = 'rgba(255,179,71,.6)'; ctx.lineWidth = 2; ctx.stroke();
+    const fs = Math.round(Math.max(16, Math.min(40, R * .45)));
+    pos.forEach((p, i) => { if (chars[i]) label(chars[i], p.x, p.y, i === di ? fs * 1.3 : fs, i === di ? '#ffb347' : 'rgba(255,255,255,.8)'); });
+  }
+  if (spot) {
+    ctx.beginPath(); ctx.arc(spot.x, spot.y, 14, 0, 7); ctx.lineWidth = 4; ctx.strokeStyle = '#7fe3ff'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(spot.x, spot.y, 3, 0, 7); ctx.fillStyle = '#7fe3ff'; ctx.fill();
+  }
+  if (fist) label('握り＝確定', W/2, 34, 26, '#ffb347');
+}
+
+// ---- 毎フレーム ----
+function handsFrom(res, W, H) {
+  const toD = lm => lm.map(p => ({x: (mirror ? 1 - p.x : p.x) * W, y: p.y * H}));
+  const hs = res.landmarks.map((lm, i) => ({P: toD(lm), raw: lm, label: res.handedness[i]?.[0]?.categoryName, g: res.gestures[i]?.[0]}));
+  if (!hs.length) return {key: null, others: []};
+  const sel = $('handSel').value; let k;
+  if (sel === 'sl') k = hs.reduce((a, b) => a.P[0].x < b.P[0].x ? a : b);
+  else if (sel === 'sr') k = hs.reduce((a, b) => a.P[0].x > b.P[0].x ? a : b);
+  else k = hs.find(h => h.label === 'Right') || (hs.length === 1 ? hs[0] : hs[0]);  // 反転していない映像では左手が Right と出る
+  return {key: k, others: hs.filter(h => h !== k)};
+}
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  let W, H, light = null;
+  if (mode === 'demo') {
+    W = 640; H = 480;
+    if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#1d2430'); g.addColorStop(1, '#0d1016');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    keyHand = demoHand(W, H); otherHands = []; fist = false;
+    for (const f of FINGERS) { ctx.beginPath(); ctx.lineCap = 'round'; ctx.lineWidth = 46; ctx.strokeStyle = 'rgba(232,196,168,.18)';
+      ctx.moveTo(keyHand[f[0]].x, keyHand[f[0]].y); ctx.lineTo(keyHand[f[3]].x, keyHand[f[3]].y); ctx.stroke(); }
+    $('hHand').textContent = 'デモ'; $('hLum').textContent = '—';
+  } else {
+    if (video.readyState < 2 || !video.videoWidth) return;
+    W = video.videoWidth; H = video.videoHeight;
+    if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+    ctx.save(); if (mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); } ctx.drawImage(video, 0, 0, W, H); ctx.restore();
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(0, 0, W, H);
+    let box = null;
+    if (recognizer && video.currentTime !== lastVideoTime) {
+      lastVideoTime = video.currentTime;
+      try {
+        const res = recognizer.recognizeForVideo(video, now);
+        const {key, others} = handsFrom(res, W, H);
+        otherHands = others.map(h => h.P);
+        if (key) { keyHand = key.P; keyHandT = now; keyHand.raw = key.raw;
+          const isFist = key.g?.categoryName === 'Closed_Fist' && key.g.score > .6;
+          if (isFist) { fistCnt++; openCnt = 0; } else { openCnt++; fistCnt = 0; }
+        } else if (now - keyHandT > 500) { keyHand = null; }
+      } catch (e) { msg('認識でエラー: ' + e.message); }
+    }
+    fist = fistCnt >= 3;
+    if (fist && fistArmed && $('fistOn').checked) { fistArmed = false; if (pending) { commit(false); log('握ったので確定しました'); } }
+    if (openCnt >= 5) fistArmed = true;
+    if (keyHand?.raw && $('mask').checked && !touch) {
+      const xs = keyHand.raw.map(p => p.x), ys = keyHand.raw.map(p => p.y);
+      const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), m = Math.max(b - a, d - c) * .35;
+      box = [a - m, c - m, b + m, d + m];
+    }
+    light = findLight(W, H, box);
+    $('hHand').textContent = keyHand ? '検出' : (recognizer ? 'なし' : '準備中');
+    $('hLum').textContent = maxLum + ' / ' + $('thr').value;
+    $('hFist').textContent = fist ? '握っている' : '開いている';
+  }
+  let release = false;
+  if (pointer) { light = {x: pointer.x, y: pointer.y}; if (pointer.up) { pointer = null; release = true; } }
+
+  if (light) { onCnt++; offCnt = 0; lastSpot = light; } else { offCnt++; onCnt = 0; }
+  if (!touch && light && onCnt >= 1) touchDown(light);
+  else if (touch && light) touchMove(light);
+  else if (touch && offCnt >= 2) touchUp();
+  if (release && touch) touchUp();
+  $('hState').textContent = touch ? (touch.g ? touch.g.key + ' を押下中' : 'キー外') : (light ? '光あり' : '待機');
+
+  draw(W, H, light);
+  frames++; if (now - fpsT > 1000) { $('hFps').textContent = frames; frames = 0; fpsT = now; }
+}
+requestAnimationFrame(loop);
+let framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
+if (framed) msg('claude.ai の中ではカメラと手の認識が動かないため、いまはデモ（画面を押して動かす）だけ試せます。');
+
+// ---- 入力欄の操作 ----
+$('bCommit').onclick = () => commit(false);
+$('bBs').onclick = backspace;
+$('bClear').onclick = () => { setPending(''); $('done').value = ''; log(''); };
+$('bCopy').onclick = () => {
+  const t = $('done').value + pending;
+  navigator.clipboard.writeText(t).then(() => log('コピーしました'), () => { $('done').select(); log('コピーできませんでした。文を選んだのでコピーしてください'); });
+};
+}
+</script>
+</body>
+</html>
