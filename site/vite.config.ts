@@ -36,6 +36,7 @@ export default defineConfig({
         obsidian: fileURLToPath(new URL("./obsidian/index.html", import.meta.url)),
         remote: fileURLToPath(new URL("./remote/index.html", import.meta.url)),
         remoteKeyboard: fileURLToPath(new URL("./remote/keyboard/index.html", import.meta.url)),
+        usbInfo: fileURLToPath(new URL("./usb-info/index.html", import.meta.url)),
       },
     },
   },

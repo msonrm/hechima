@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>USB 情報ビューア — へちま言語ラボ</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="WebUSB でつないだ USB 機器の記述子（クラス、インターフェース、エンドポイント）を表示する診断ページです。">
+<style>
+/* VOICE: plain diagnostic tool, calm
+   IDEA: a device label / inspection tag
+   PICTURE: the result card itself
+   COLOUR and TYPE: white/ink, one blue accent; Noto Sans JP + monospace numbers
+   LAYOUT: single column, button on top, results below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111418);--ink:light-dark(#15181c,#e8ebef);--mut:light-dark(#5b636d,#9aa3ad);--line:light-dark(#dde2e8,#2a3038);--ac:light-dark(#1f5fd1,#6fa2ff);--pan:light-dark(#f3f6fa,#181d23);--hi:light-dark(#fff4d6,#3a3018)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:28px;line-height:1.15;margin:0 0 6px}
+p{margin:0 0 12px}.mut{color:var(--mut);font-size:14px}
+button{font:inherit;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--ac);background:var(--ac);color:#fff;cursor:pointer}
+button.sec{background:transparent;color:var(--ac)}
+button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+.card{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0}
+.card h2{font-size:18px;margin:0 0 8px}
+.verdict{background:var(--hi);border-color:transparent;font-weight:600}
+dl{display:grid;grid-template-columns:9em minmax(0,1fr);gap:4px 12px;margin:0}
+dt{color:var(--mut);font-size:14px}dd{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}
+.ifc{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--ac);color:#fff;font-size:13px;margin-left:6px}
+pre{overflow-x:auto;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12.5px}
+.err{color:light-dark(#b3261e,#ff8a80)}
+</style></head><body><main>
+<h1>USB 情報ビューア</h1>
+<p class="mut">Android や PC の Chrome で開き、機器を USB-C でつないでからボタンを押してください。機器の一覧に出た名前（例: Elfcast）を選びます。</p>
+<div class="row"><button id="pick">機器を選ぶ</button><button id="copy" class="sec" hidden>結果をコピー</button></div>
+<div id="out"></div>
+<script>
+{
+const out=document.getElementById('out'),copyBtn=document.getElementById('copy');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hex=(n,w=4)=>'0x'+Number(n).toString(16).padStart(w,'0');
+const CLS={0:'インターフェースごとに指定',1:'Audio',2:'CDC (通信)',3:'HID',6:'Image (PTP)',7:'Printer',8:'Mass Storage',9:'Hub',10:'CDC Data',13:'Content Security',14:'Video (UVC)',16:'Audio/Video',17:'Billboard',224:'Wireless',239:'Miscellaneous',254:'Application Specific',255:'Vendor Specific (独自)'};
+const cn=c=>`${hex(c,2)} ${CLS[c]||'不明'}`;
+let report='';
+function verdict(d){
+  const cls=new Set([d.deviceClass]);
+  for(const c of d.configurations)for(const i of c.interfaces)for(const a of i.alternates)cls.add(a.interfaceClass);
+  if(cls.has(17))return 'Billboard 機器です。映像出力（DisplayPort Alt Mode）の受け渡しに失敗したときに出る形で、画面ミラーリング型の可能性が高いです。';
+  if(cls.has(14))return 'Video (UVC) インターフェースがあります。カメラとして見える機器です。';
+  if(cls.has(255))return 'Vendor Specific（独自方式）のインターフェースがあります。専用アプリが独自の方式で映像を送る型の可能性が高いです。';
+  if(cls.has(1)&&cls.size<=3)return 'Audio だけの機器に見えます。';
+  return '既知の型には当てはまりません。下の詳細を送ってください。';
+}
+function render(d){
+  const r={vendorId:hex(d.vendorId),productId:hex(d.productId),usbVersion:`${d.usbVersionMajor}.${d.usbVersionMinor}.${d.usbVersionSubminor}`,deviceVersion:`${d.deviceVersionMajor}.${d.deviceVersionMinor}.${d.deviceVersionSubminor}`,deviceClass:cn(d.deviceClass),deviceSubclass:hex(d.deviceSubclass,2),deviceProtocol:hex(d.deviceProtocol,2),manufacturer:d.manufacturerName,product:d.productName,serial:d.serialNumber,configurations:d.configurations.map(c=>({value:c.configurationValue,name:c.configurationName,interfaces:c.interfaces.map(i=>({number:i.interfaceNumber,alternates:i.alternates.map(a=>({setting:a.alternateSetting,class:cn(a.interfaceClass),subclass:hex(a.interfaceSubclass,2),protocol:hex(a.interfaceProtocol,2),name:a.interfaceName,endpoints:a.endpoints.map(e=>({number:e.endpointNumber,direction:e.direction,type:e.type,packetSize:e.packetSize}))}))}))}))};
+  report=JSON.stringify(r,null,2);
+  const kv=(k,v)=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
+  let h=`<div class="card verdict">${esc(verdict(d))}</div><div class="card"><h2>${esc(d.productName||'(名前なし)')}</h2><dl>${kv('メーカー',d.manufacturerName||'-')}${kv('Vendor ID',r.vendorId)}${kv('Product ID',r.productId)}${kv('USB',r.usbVersion)}${kv('機器バージョン',r.deviceVersion)}${kv('機器クラス',r.deviceClass)}${kv('Subclass / Protocol',r.deviceSubclass+' / '+r.deviceProtocol)}${kv('シリアル',d.serialNumber||'-')}${kv('構成の数',d.configurations.length)}</dl></div>`;
+  for(const c of r.configurations){
+    h+=`<div class="card"><h2>構成 ${esc(c.value)}${c.name?' '+esc(c.name):''}</h2>`;
+    for(const i of c.interfaces)for(const a of i.alternates){
+      h+=`<div class="ifc"><strong>インターフェース ${esc(i.number)}</strong>${a.setting?` (alt ${esc(a.setting)})`:''}<span class="tag">${esc(a.class)}</span><dl>${kv('Subclass / Protocol',a.subclass+' / '+a.protocol)}${a.name?kv('名前',a.name):''}${kv('エンドポイント',a.endpoints.length?a.endpoints.map(e=>`#${e.number} ${e.direction} ${e.type} ${e.packetSize}B`).join(', '):'なし')}</dl></div>`;
+    }
+    h+='</div>';
+  }
+  h+=`<p class="mut">詳細（このまま送れます）</p><pre>${esc(report)}</pre>`;
+  out.innerHTML=h;copyBtn.hidden=false;
+}
+function fail(msg){out.innerHTML=`<div class="card"><p class="err">${esc(msg)}</p></div>`}
+document.getElementById('pick').addEventListener('click',async()=>{
+  if(!('usb' in navigator))return fail('このブラウザでは WebUSB が使えません。Chrome で開いてください。');
+  try{const pol=document.permissionsPolicy||document.featurePolicy;if(pol&&pol.allowsFeature&&!pol.allowsFeature('usb'))return fail('このページの表示枠では USB の利用が許可されていません（埋め込みの制限）。');}catch(e){}
+  try{const d=await navigator.usb.requestDevice({filters:[]});render(d);}
+  catch(e){fail(e.name==='NotFoundError'?'機器が選ばれませんでした。一覧に出ない場合は、つなぎ直してからもう一度押してください。':`エラー: ${e.name}: ${e.message}`)}
+});
+copyBtn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(report);copyBtn.textContent='コピーしました'}catch(e){copyBtn.textContent='コピーできませんでした'}});
+}
+</script></main></body></html>
